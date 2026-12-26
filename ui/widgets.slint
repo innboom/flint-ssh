@@ -1,0 +1,494 @@
+import { Theme } from "theme.slint";
+import { SlintSelectOption } from "types.slint";
+
+export component FluxIcon inherits Image {
+    in property <color> tint: Theme.text-secondary;
+    in property <length> icon-size: 14px;
+    width: icon-size;
+    height: icon-size;
+    image-fit: contain;
+    colorize: tint;
+}
+
+export component FluxButton inherits Rectangle {
+    in property <string> label;
+    in property <string> variant: "secondary"; // "primary" | "secondary" | "ghost" | "danger"
+    in property <bool> enabled: true;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <length> icon-size: 13px;
+    in property <length> btn-height: 28px;
+    in property <length> h-padding: 11px;
+    in property <length> font-size: 12px;
+    in property <bool> fill-width: false;
+    callback clicked();
+
+    height: btn-height;
+    min-width: fill-width ? 0px : (h-padding * 2 + 20px);
+    horizontal-stretch: fill-width ? 1 : 0;
+    border-radius: 5px;
+    opacity: enabled ? 1.0 : 0.42;
+    background: variant == "primary"
+        ? (ta.pressed && enabled ? Theme.accent : (ta.has-hover && enabled ? Theme.accent-hover : Theme.accent))
+        : variant == "danger"
+            ? (ta.has-hover && enabled ? Theme.danger : Theme.danger-dim)
+            : variant == "ghost"
+                ? (ta.has-hover && enabled ? Theme.bg-hover : transparent)
+                : (ta.has-hover && enabled ? Theme.bg-subtle : Theme.bg-elevated);
+    border-width: (variant == "secondary" || variant == "danger" || variant == "primary") ? 1px : 0px;
+    border-color: variant == "primary"
+        ? #ffffff1a
+        : variant == "danger"
+            ? Theme.danger.with-alpha(0.48)
+            : (ta.has-hover && enabled ? Theme.border-strong : Theme.border);
+
+    animate background { duration: 90ms; }
+    animate border-color { duration: 90ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: root.h-padding;
+        padding-right: root.h-padding;
+        spacing: 5px;
+        alignment: center;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            FluxIcon {
+                source: root.icon;
+                icon-size: root.icon-size;
+                tint: variant == "primary"
+                    ? #ffffff
+                    : variant == "danger"
+                        ? (ta.has-hover && enabled ? #ffffff : Theme.danger-text)
+                        : variant == "ghost"
+                            ? (ta.has-hover && enabled ? Theme.text-primary : Theme.text-secondary)
+                            : Theme.text-primary;
+            }
+        }
+        if root.label != "": Text {
+            text: root.label;
+            font-family: Theme.font-ui;
+            font-size: root.font-size;
+            font-weight: variant == "primary" ? 600 : 500;
+            vertical-alignment: center;
+            color: variant == "primary"
+                ? #ffffff
+                : variant == "danger"
+                    ? (ta.has-hover && enabled ? #ffffff : Theme.danger-text)
+                    : variant == "ghost"
+                        ? (ta.has-hover && enabled ? Theme.text-primary : Theme.text-secondary)
+                        : Theme.text-primary;
+        }
+    }
+}
+
+export component FluxIconButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 14px;
+    in property <length> btn-size: 26px;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <bool> danger-hover: false;
+    in property <bool> bordered: false;
+    in property <color> tint: Theme.text-secondary;
+    in property <color> hover-tint: danger-hover ? Theme.danger-text : Theme.text-primary;
+    callback clicked();
+
+    width: btn-size;
+    height: btn-size;
+    border-radius: 4px;
+    opacity: enabled ? 1.0 : 0.4;
+    background: active
+        ? Theme.bg-active
+        : (ta.has-hover && enabled ? (danger-hover ? Theme.danger-dim : Theme.bg-hover) : (bordered ? Theme.bg-elevated : transparent));
+    border-width: (active || bordered) ? 1px : 0px;
+    border-color: active ? Theme.border-strong : Theme.border;
+
+    animate background { duration: 90ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    FluxIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        icon-size: root.icon-size;
+        tint: active
+            ? Theme.text-primary
+            : (ta.has-hover && enabled ? root.hover-tint : root.tint);
+    }
+}
+
+export component FluxInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> enabled: true;
+    in property <bool> monospace: false;
+    in property <length> box-height: 31px;
+    in property <length> font-size: 12px;
+    in property <bool> has-leading-icon: false;
+    in property <image> leading-icon;
+    callback edited(value: string);
+    callback accepted();
+
+    public function focus-input() {
+        ti.focus();
+    }
+
+    height: box-height;
+    border-radius: 5px;
+    background: !enabled ? Theme.bg-chrome : Theme.bg-input;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.accent : Theme.border;
+    opacity: enabled ? 1.0 : 0.58;
+
+    animate border-color { duration: 90ms; }
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 6px;
+        alignment: start;
+
+        if has-leading-icon: VerticalLayout {
+            alignment: center;
+            FluxIcon {
+                source: leading-icon;
+                icon-size: 12.5px;
+                tint: ti.has-focus ? Theme.text-secondary : Theme.text-muted;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            if root.text == "" && root.placeholder != "": Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.text-muted;
+                font-family: root.monospace ? Theme.font-mono : Theme.font-ui;
+                font-size: root.font-size;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            ti := TextInput {
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                enabled: root.enabled;
+                input-type: root.password ? InputType.password : InputType.text;
+                font-family: root.monospace ? Theme.font-mono : Theme.font-ui;
+                font-size: root.font-size;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+}
+
+export component FluxCheckbox inherits TouchArea {
+    in-out property <bool> checked: false;
+    in property <string> label;
+    in property <length> font-size: 12px;
+    callback toggled(checked: bool);
+
+    height: 22px;
+    mouse-cursor: pointer;
+    clicked => {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 15px;
+                height: 15px;
+                border-radius: 3.5px;
+                background: root.checked ? Theme.accent : Theme.bg-input;
+                border-width: 1px;
+                border-color: root.checked ? Theme.accent : (root.has-hover ? Theme.border-strong : Theme.border-strong);
+                animate background { duration: 90ms; }
+                if root.checked: FluxIcon {
+                    x: 2px;
+                    y: 2px;
+                    source: @image-url("../icons/ui/check.svg");
+                    icon-size: 11px;
+                    tint: #ffffff;
+                }
+            }
+        }
+        if root.label != "": Text {
+            text: root.label;
+            font-family: Theme.font-ui;
+            font-size: root.font-size;
+            color: root.has-hover ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component StatusDot inherits Rectangle {
+    in property <string> status: "disconnected"; // "connected" | "connecting" | "disconnected"
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background: status == "connected"
+        ? Theme.success
+        : status == "connecting"
+            ? Theme.warning
+            : Theme.text-muted;
+}
+
+export component FluxBanner inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "error"; // "error" | "warn" | "info"
+    border-radius: 5px;
+    background: kind == "warn"
+        ? Theme.warn-dim
+        : kind == "info"
+            ? Theme.bg-subtle
+            : Theme.danger-dim;
+    border-width: 1px;
+    border-color: kind == "warn"
+        ? Theme.warning.with-alpha(0.4)
+        : kind == "info"
+            ? Theme.border
+            : Theme.danger.with-alpha(0.4);
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 2.5px;
+        height: parent.height;
+        background: kind == "warn"
+            ? Theme.warning
+            : kind == "info"
+                ? Theme.accent
+                : Theme.danger;
+    }
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Text {
+            text: root.text;
+            font-family: Theme.font-ui;
+            font-size: 12px;
+            color: kind == "warn"
+                ? Theme.warn-text
+                : kind == "info"
+                    ? Theme.text-primary
+                    : Theme.danger-text;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component ModalBackdrop inherits Rectangle {
+    callback close-requested();
+    background: Theme.bg-backdrop;
+    TouchArea {
+        clicked => { root.close-requested(); }
+    }
+}
+
+export component ModalHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> badge-text;
+    in property <string> subtitle;
+    callback close-clicked();
+
+    background: Theme.bg-chrome;
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 12px;
+        padding-top: 13px;
+        padding-bottom: 11px;
+        spacing: 3px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 7px;
+                alignment: start;
+                Text {
+                    text: root.title;
+                    font-family: Theme.font-ui;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+                if root.badge-text != "": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 18px;
+                        border-radius: 4px;
+                        background: Theme.bg-subtle;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            Text {
+                                text: root.badge-text;
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            FluxIconButton {
+                icon: @image-url("../icons/ui/x.svg");
+                icon-size: 14px;
+                btn-size: 26px;
+                clicked => { root.close-clicked(); }
+            }
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            font-family: Theme.font-ui;
+            font-size: 11.5px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+export component FluxDropdown inherits Rectangle {
+    in property <[SlintSelectOption]> options;
+    in-out property <string> selected-id;
+    in property <string> placeholder: "";
+    in property <bool> enabled: true;
+    in property <length> box-height: 31px;
+    callback selected(id: string);
+
+    property <bool> open: false;
+
+    height: box-height;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: 5px;
+        background: enabled ? Theme.bg-input : Theme.bg-chrome;
+        border-width: 1px;
+        border-color: root.open ? Theme.accent : Theme.border;
+        opacity: enabled ? 1.0 : 0.58;
+
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            clicked => { root.open = !root.open; }
+        }
+
+        HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 8px;
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                font-family: Theme.font-ui;
+                font-size: 12px;
+                color: Theme.text-primary;
+                overflow: elide;
+                text: root.display-label != "" ? root.display-label : root.placeholder;
+            }
+            VerticalLayout {
+                alignment: center;
+                FluxIcon {
+                    source: @image-url("../icons/ui/chevron-down.svg");
+                    icon-size: 12px;
+                    tint: Theme.text-muted;
+                }
+            }
+        }
+    }
+
+    in-out property <string> display-label: "";
+
+    if root.open: Rectangle {
+        x: 0;
+        y: root.height + 3px;
+        width: parent.width;
+        height: min(216px, options.length * 30px + 8px);
+        z: 100;
+        border-radius: 6px;
+        background: Theme.bg-elevated;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #0000005c;
+
+        Flickable {
+            content-height: options.length * 30px + 8px;
+            VerticalLayout {
+                padding: 4px;
+                for opt in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: 4px;
+                    background: opt.id == root.selected-id
+                        ? Theme.bg-active
+                        : (opt-ta.has-hover ? Theme.bg-hover : transparent);
+                    opt-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.selected-id = opt.id;
+                            root.display-label = opt.label;
+                            root.open = false;
+                            root.selected(opt.id);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        Text {
+                            text: opt.label;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

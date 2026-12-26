@@ -1,0 +1,2026 @@
+import { L } from "i18n.slint";
+import { Theme } from "theme.slint";
+import {
+    SlintCustomCommandItem,
+    SlintPortForwardInfo,
+    SlintPortForwardRule,
+    SlintServerItem,
+    SlintSshConfigHostItem,
+} from "types.slint";
+import {
+    FluxBanner,
+    FluxButton,
+    FluxCheckbox,
+    FluxIcon,
+    FluxIconButton,
+    FluxInput,
+    ModalBackdrop,
+    ModalHeader,
+} from "widgets.slint";
+
+export component ServerLibraryModal inherits Rectangle {
+    in property <[SlintServerItem]> servers;
+    in-out property <string> search-query: "";
+    in property <string> total-badge: "";
+
+    callback close();
+    callback search-changed(query: string);
+    callback new-server();
+    callback connect-server(id: string);
+    callback edit-server(id: string);
+    callback delete-server(id: string);
+    callback open-known-hosts();
+    callback open-export();
+    callback open-import();
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: min(680px, parent.width - 36px);
+        height: 540px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000078;
+
+        TouchArea { /* absorb backdrop clicks inside card */ }
+
+        VerticalLayout {
+            ModalHeader {
+                title: L.server-library-title;
+                badge-text: root.total-badge;
+                subtitle: L.server-library-hint;
+                close-clicked => { root.close(); }
+            }
+
+            // Search + New server bar
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 12px;
+                padding-bottom: 10px;
+                spacing: 8px;
+
+                FluxInput {
+                    horizontal-stretch: 1;
+                    text <=> root.search-query;
+                    placeholder: L.server-library-search;
+                    has-leading-icon: true;
+                    leading-icon: @image-url("../icons/ui/search.svg");
+                    box-height: 32px;
+                    edited(v) => { root.search-changed(v); }
+                }
+
+                FluxButton {
+                    label: L.server-library-add;
+                    variant: "primary";
+                    btn-height: 32px;
+                    has-icon: true;
+                    icon: @image-url("../icons/ui/plus.svg");
+                    clicked => { root.new-server(); }
+                }
+            }
+
+            // Server List
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                if root.servers.length == 0: Text {
+                    text: root.search-query != "" ? L.sidebar-no-match : L.server-library-empty;
+                    font-family: Theme.font-ui;
+                    font-size: 12.5px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.servers.length > 0: Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: root.servers.length * 60px + 12px;
+
+                    VerticalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-bottom: 12px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        for srv in root.servers: Rectangle {
+                            height: 48px;
+                            border-radius: 5px;
+                            background: row-ta.has-hover ? Theme.bg-hover : Theme.bg-chrome;
+                            border-width: 1px;
+                            border-color: row-ta.has-hover ? Theme.border-strong : Theme.border;
+
+                            row-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.connect-server(srv.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 10px;
+                                spacing: 10px;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: srv.connected ? Theme.success : Theme.border-strong;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIcon {
+                                        source: srv.is-local
+                                            ? @image-url("../icons/ui/monitor.svg")
+                                            : @image-url("../icons/ui/server.svg");
+                                        icon-size: 14px;
+                                        tint: srv.connected ? Theme.text-primary : Theme.text-secondary;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            text: srv.name;
+                                            font-family: Theme.font-ui;
+                                            font-size: 13px;
+                                            font-weight: 550;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        if srv.is-local: Rectangle {
+                                            height: 17px;
+                                            horizontal-stretch: 0;
+                                            border-radius: 5px;
+                                            background: Theme.bg-chrome;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            HorizontalLayout {
+                                                padding-left: 6px;
+                                                padding-right: 6px;
+                                                Text {
+                                                    text: L.local-server-tag;
+                                                    font-family: Theme.font-ui;
+                                                    font-size: 10.5px;
+                                                    color: Theme.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        if srv.connected: Rectangle {
+                                            height: 18px;
+                                            horizontal-stretch: 0;
+                                            border-radius: 5px;
+                                            background: Theme.success-dim;
+                                            border-width: 1px;
+                                            border-color: Theme.success.with-alpha(0.35);
+                                            HorizontalLayout {
+                                                padding-left: 6px;
+                                                padding-right: 6px;
+                                                Text {
+                                                    text: L.server-library-connected;
+                                                    font-family: Theme.font-ui;
+                                                    font-size: 10px;
+                                                    font-weight: 550;
+                                                    color: Theme.success;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        if srv.is-private-key: VerticalLayout {
+                                            alignment: center;
+                                            FluxIcon {
+                                                source: @image-url("../icons/ui/key-round.svg");
+                                                icon-size: 11.5px;
+                                                tint: Theme.success;
+                                            }
+                                        }
+                                        if srv.has-ai-account: Text {
+                                            text: srv.ai-account-label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 10.5px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        if srv.forward-count > 0: Text {
+                                            text: srv.forwards-label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 10.5px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+
+                                    Text {
+                                        text: srv.subtitle;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11.5px;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+
+                                if !srv.is-local: HorizontalLayout {
+                                    spacing: 4px;
+                                    alignment: end;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluxIconButton {
+                                            icon: @image-url("../icons/ui/edit-3.svg");
+                                            icon-size: 13px;
+                                            btn-size: 26px;
+                                            clicked => { root.edit-server(srv.id); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluxIconButton {
+                                            icon: @image-url("../icons/ui/trash-2.svg");
+                                            icon-size: 13px;
+                                            btn-size: 26px;
+                                            danger-hover: true;
+                                            clicked => { root.delete-server(srv.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Footer
+            Rectangle {
+                height: 50px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+
+                    // Known hosts link
+                    VerticalLayout {
+                        alignment: center;
+                        kh-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-known-hosts(); }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIcon {
+                                        source: @image-url("../icons/ui/shield.svg");
+                                        icon-size: 13px;
+                                        tint: kh-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+                                    }
+                                }
+                                Text {
+                                    text: L.sidebar-known-hosts;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: kh-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.server-library-export;
+                            variant: "ghost";
+                            btn-height: 28px;
+                            has-icon: true;
+                            icon: @image-url("../icons/ui/file-down.svg");
+                            clicked => { root.open-export(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.server-library-import;
+                            variant: "ghost";
+                            btn-height: 28px;
+                            has-icon: true;
+                            icon: @image-url("../icons/ui/file-up.svg");
+                            clicked => { root.open-import(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-close;
+                            variant: "secondary";
+                            btn-height: 28px;
+                            clicked => { root.close(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ConnectionModal inherits Rectangle {
+    in property <string> mode: "create"; // "quick" | "create" | "edit" | "prompt_secret"
+    in property <string> title;
+    in property <string> error-text: "";
+    in property <bool> busy: false;
+    in property <bool> has-existing-secret: false;
+    in property <bool> has-existing-ai-secret: false;
+
+    in property <[SlintSshConfigHostItem]> ssh-config-hosts;
+    in property <string> ssh-config-warning: "";
+    in property <bool> ssh-config-match-ignored: false;
+
+    in-out property <string> name;
+    in-out property <string> host;
+    in-out property <string> port: "22";
+    in-out property <string> username;
+    in-out property <string> auth-type: "password"; // "password" | "private_key"
+    in-out property <string> private-key-path;
+    in-out property <string> secret;
+    in-out property <bool> save-secret: true;
+    in-out property <bool> ai-share-account: true;
+    in-out property <string> ai-username;
+    in-out property <string> ai-secret;
+    in property <[SlintPortForwardRule]> port-forwards;
+
+    callback close();
+    callback apply-ssh-config(alias: string);
+    callback browse-key-file();
+    callback add-forward-rule(kind: string, bind-host: string, bind-port: string, target-host: string, target-port: string);
+    callback update-forward-rule(id: string, kind: string, bind-host: string, bind-port: string, target-host: string, target-port: string);
+    callback delete-forward-rule(id: string);
+    callback submit(also-connect: bool);
+
+    property <bool> ssh-menu-open: false;
+    property <bool> fwd-form-open: false;
+    property <string> fwd-editing-id: "";
+    property <string> fwd-kind: "local";
+    property <string> fwd-bind-host: "127.0.0.1";
+    property <string> fwd-bind-port: "8080";
+    property <string> fwd-target-host: "127.0.0.1";
+    property <string> fwd-target-port: "80";
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 500px;
+        height: min(640px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.title;
+                close-clicked => { root.close(); }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: parent.width;
+
+                VerticalLayout {
+                    width: parent.width;
+                    padding: 18px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    if root.error-text != "": FluxBanner {
+                        text: root.error-text;
+                        kind: "error";
+                    }
+
+                    // ~/.ssh/config importer
+                    if root.mode == "create" && root.ssh-config-hosts.length > 0: VerticalLayout {
+                        spacing: 5px;
+                        Text {
+                            text: L.connect-ssh-config-import;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        Rectangle {
+                            height: 32px;
+                            border-radius: 6px;
+                            background: Theme.bg-input;
+                            border-width: 1px;
+                            border-color: root.ssh-menu-open ? Theme.accent : Theme.border;
+                            ssh-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.ssh-menu-open = !root.ssh-menu-open; }
+                            }
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: L.connect-ssh-config-placeholder;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIcon {
+                                        source: @image-url("../icons/ui/chevron-down.svg");
+                                        icon-size: 13px;
+                                        tint: Theme.text-muted;
+                                    }
+                                }
+                            }
+                        }
+                        if root.ssh-menu-open: Rectangle {
+                            border-radius: 6px;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border-strong;
+                            VerticalLayout {
+                                padding: 4px;
+                                for entry in root.ssh-config-hosts: Rectangle {
+                                    height: 28px;
+                                    border-radius: 4px;
+                                    background: sc-ta.has-hover ? Theme.bg-hover : transparent;
+                                    sc-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.ssh-menu-open = false;
+                                            root.apply-ssh-config(entry.alias);
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        Text {
+                                            text: entry.label;
+                                            font-family: Theme.font-mono;
+                                            font-size: 11.5px;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.ssh-config-warning != "": Text {
+                            text: root.ssh-config-warning;
+                            font-family: Theme.font-ui;
+                            font-size: 11px;
+                            color: Theme.warn-text;
+                            wrap: word-wrap;
+                        }
+                        if root.ssh-config-match-ignored: Text {
+                            text: L.connect-ssh-config-match-ignored;
+                            font-family: Theme.font-ui;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+                    }
+
+                    if root.mode != "prompt_secret": VerticalLayout {
+                        spacing: 5px;
+                        Text {
+                            text: root.mode == "quick" ? L.connect-name-quick : L.connect-name;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        FluxInput {
+                            text <=> root.name;
+                            placeholder: root.mode == "quick"
+                                ? L.connect-name-placeholder-quick
+                                : L.connect-name-placeholder;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 5px;
+                            Text {
+                                text: L.connect-host;
+                                font-family: Theme.font-ui;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                            }
+                            FluxInput {
+                                text <=> root.host;
+                                placeholder: L.connect-host-placeholder;
+                                enabled: root.mode != "prompt_secret";
+                                monospace: true;
+                            }
+                        }
+                        VerticalLayout {
+                            width: 90px;
+                            spacing: 5px;
+                            Text {
+                                text: L.connect-port;
+                                font-family: Theme.font-ui;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                            }
+                            FluxInput {
+                                text <=> root.port;
+                                enabled: root.mode != "prompt_secret";
+                                monospace: true;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 5px;
+                            Text {
+                                text: L.connect-username;
+                                font-family: Theme.font-ui;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                            }
+                            FluxInput {
+                                text <=> root.username;
+                                enabled: root.mode != "prompt_secret";
+                                monospace: true;
+                            }
+                        }
+                        VerticalLayout {
+                            width: 168px;
+                            spacing: 5px;
+                            Text {
+                                text: L.connect-auth-type;
+                                font-family: Theme.font-ui;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Rectangle {
+                                    height: 34px;
+                                    horizontal-stretch: 1;
+                                    border-radius: 6px;
+                                    background: root.auth-type == "password" ? Theme.bg-active : Theme.bg-input;
+                                    border-width: 1px;
+                                    border-color: root.auth-type == "password" ? Theme.accent : Theme.border;
+                                    ap-ta := TouchArea {
+                                        enabled: root.mode != "prompt_secret";
+                                        mouse-cursor: pointer;
+                                        clicked => { root.auth-type = "password"; }
+                                    }
+                                    Text {
+                                        text: L.connect-auth-password;
+                                        font-family: Theme.font-ui;
+                                        font-size: 12px;
+                                        color: Theme.text-primary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 34px;
+                                    horizontal-stretch: 1;
+                                    border-radius: 6px;
+                                    background: root.auth-type == "private_key" ? Theme.bg-active : Theme.bg-input;
+                                    border-width: 1px;
+                                    border-color: root.auth-type == "private_key" ? Theme.accent : Theme.border;
+                                    ak-ta := TouchArea {
+                                        enabled: root.mode != "prompt_secret";
+                                        mouse-cursor: pointer;
+                                        clicked => { root.auth-type = "private_key"; }
+                                    }
+                                    Text {
+                                        text: L.connect-auth-private-key;
+                                        font-family: Theme.font-ui;
+                                        font-size: 12px;
+                                        color: Theme.text-primary;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.auth-type == "private_key": VerticalLayout {
+                        spacing: 5px;
+                        Text {
+                            text: L.connect-private-key-path;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            FluxInput {
+                                horizontal-stretch: 1;
+                                text <=> root.private-key-path;
+                                placeholder: L.connect-private-key-placeholder;
+                                monospace: true;
+                            }
+                            FluxButton {
+                                label: "";
+                                variant: "secondary";
+                                btn-height: 34px;
+                                has-icon: true;
+                                icon: @image-url("../icons/ui/folder-open.svg");
+                                clicked => { root.browse-key-file(); }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 5px;
+                        Text {
+                            text: root.auth-type == "password"
+                                ? L.connect-secret-password
+                                : L.connect-secret-passphrase;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        FluxInput {
+                            text <=> root.secret;
+                            password: true;
+                            placeholder: root.has-existing-secret && root.mode == "edit"
+                                ? "••••••••"
+                                : "";
+                            accepted => { root.submit(root.mode != "edit"); }
+                        }
+                    }
+
+                    FluxCheckbox {
+                        checked <=> root.save-secret;
+                        label: root.mode == "quick" ? L.connect-save-secret-quick : L.connect-save-secret;
+                    }
+
+                    // Dedicated AI authorization section
+                    if root.mode == "create" || root.mode == "edit": VerticalLayout {
+                        padding-top: 8px;
+                        spacing: 8px;
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        Text {
+                            text: L.connect-ai-title;
+                            font-family: Theme.font-ui;
+                            font-size: 11.5px;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        FluxCheckbox {
+                            checked <=> root.ai-share-account;
+                            label: L.connect-ai-share;
+                        }
+                        if !root.ai-share-account: VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: L.connect-ai-username;
+                                        font-family: Theme.font-ui;
+                                        font-size: 12px;
+                                        color: Theme.text-secondary;
+                                    }
+                                    FluxInput {
+                                        text <=> root.ai-username;
+                                        placeholder: "ai-operator";
+                                        monospace: true;
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 4px;
+                                    Text {
+                                        text: L.connect-ai-secret;
+                                        font-family: Theme.font-ui;
+                                        font-size: 12px;
+                                        color: Theme.text-secondary;
+                                    }
+                                    FluxInput {
+                                        text <=> root.ai-secret;
+                                        password: true;
+                                        placeholder: root.has-existing-ai-secret
+                                            ? L.connect-ai-secret-saved
+                                            : L.connect-ai-secret-placeholder;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: L.connect-ai-hint;
+                                font-family: Theme.font-ui;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                wrap: word-wrap;
+                            }
+                            if root.ai-secret == "" && !root.has-existing-ai-secret: Text {
+                                text: L.connect-ai-password-required;
+                                font-family: Theme.font-ui;
+                                font-size: 11px;
+                                color: Theme.warn-text;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        // Port forwarding config rules section
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        HorizontalLayout {
+                            Text {
+                                horizontal-stretch: 1;
+                                text: L.forward-config-title;
+                                font-family: Theme.font-ui;
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                            FluxButton {
+                                label: root.fwd-form-open ? L.common-cancel : L.forward-config-add-short;
+                                variant: "ghost";
+                                btn-height: 24px;
+                                h-padding: 8px;
+                                font-size: 11px;
+                                has-icon: !root.fwd-form-open;
+                                icon: @image-url("../icons/ui/plus.svg");
+                                icon-size: 11px;
+                                clicked => {
+                                    root.fwd-editing-id = "";
+                                    root.fwd-form-open = !root.fwd-form-open;
+                                }
+                            }
+                        }
+                        Text {
+                            text: L.forward-config-hint;
+                            font-family: Theme.font-ui;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+
+                        if root.fwd-form-open: Rectangle {
+                            border-radius: 8px;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    for k in [
+                                        { id: "local", label: L.forward-kind-local },
+                                        { id: "remote", label: L.forward-kind-remote },
+                                        { id: "dynamic", label: L.forward-kind-dynamic },
+                                    ]: Rectangle {
+                                        height: 26px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 5px;
+                                        background: root.fwd-kind == k.id ? Theme.bg-active : Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: root.fwd-kind == k.id ? Theme.accent : Theme.border;
+                                        fk-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                root.fwd-kind = k.id;
+                                                if (k.id == "dynamic") { root.fwd-bind-port = "1080"; }
+                                            }
+                                        }
+                                        Text {
+                                            text: k.label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 11px;
+                                            color: Theme.text-primary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    FluxInput {
+                                        horizontal-stretch: 1;
+                                        text <=> root.fwd-bind-host;
+                                        placeholder: "127.0.0.1";
+                                        monospace: true;
+                                        box-height: 28px;
+                                    }
+                                    FluxInput {
+                                        width: 78px;
+                                        text <=> root.fwd-bind-port;
+                                        placeholder: "8080";
+                                        monospace: true;
+                                        box-height: 28px;
+                                    }
+                                }
+                                if root.fwd-kind != "dynamic": HorizontalLayout {
+                                    spacing: 6px;
+                                    FluxInput {
+                                        horizontal-stretch: 1;
+                                        text <=> root.fwd-target-host;
+                                        placeholder: "127.0.0.1";
+                                        monospace: true;
+                                        box-height: 28px;
+                                    }
+                                    FluxInput {
+                                        width: 78px;
+                                        text <=> root.fwd-target-port;
+                                        placeholder: "80";
+                                        monospace: true;
+                                        box-height: 28px;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: end;
+                                    spacing: 6px;
+                                    FluxButton {
+                                        label: root.fwd-editing-id != ""
+                                            ? L.forward-config-save
+                                            : L.forward-config-add;
+                                        variant: "primary";
+                                        btn-height: 26px;
+                                        font-size: 11.5px;
+                                        clicked => {
+                                            if (root.fwd-editing-id != "") {
+                                                root.update-forward-rule(
+                                                    root.fwd-editing-id,
+                                                    root.fwd-kind,
+                                                    root.fwd-bind-host,
+                                                    root.fwd-bind-port,
+                                                    root.fwd-target-host,
+                                                    root.fwd-target-port,
+                                                );
+                                            } else {
+                                                root.add-forward-rule(
+                                                    root.fwd-kind,
+                                                    root.fwd-bind-host,
+                                                    root.fwd-bind-port,
+                                                    root.fwd-target-host,
+                                                    root.fwd-target-port,
+                                                );
+                                            }
+                                            root.fwd-editing-id = "";
+                                            root.fwd-form-open = false;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        for rule in root.port-forwards: Rectangle {
+                            height: 40px;
+                            border-radius: 7px;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text {
+                                        text: rule.route-label;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11.5px;
+                                        color: Theme.text-primary;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: rule.kind-label;
+                                        font-family: Theme.font-ui;
+                                        font-size: 10px;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIconButton {
+                                        icon: @image-url("../icons/ui/pencil.svg");
+                                        icon-size: 12px;
+                                        btn-size: 24px;
+                                        clicked => {
+                                            root.fwd-editing-id = rule.id;
+                                            root.fwd-kind = rule.kind;
+                                            root.fwd-bind-host = rule.bind-host;
+                                            root.fwd-bind-port = rule.bind-port;
+                                            root.fwd-target-host = rule.target-host;
+                                            root.fwd-target-port = rule.target-port;
+                                            root.fwd-form-open = true;
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIconButton {
+                                        icon: @image-url("../icons/ui/trash-2.svg");
+                                        icon-size: 12px;
+                                        btn-size: 24px;
+                                        danger-hover: true;
+                                        clicked => { root.delete-forward-rule(rule.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Footer
+            Rectangle {
+                height: 52px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: end;
+
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.busy ? L.common-cancel-connect : L.common-cancel;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                    if root.mode == "create" || root.mode == "edit": VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.connect-submit-save-only;
+                            variant: "secondary";
+                            enabled: !root.busy && root.host != "" && root.username != "";
+                            clicked => { root.submit(false); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.busy
+                                ? L.common-connecting
+                                : (root.mode == "create" || root.mode == "edit"
+                                    ? L.connect-submit-save-and-connect
+                                    : L.connect-submit-connect);
+                            variant: "primary";
+                            enabled: !root.busy
+                                && root.host != ""
+                                && root.username != ""
+                                && (root.ai-share-account
+                                    || (root.ai-username != ""
+                                        && (root.ai-secret != "" || root.has-existing-ai-secret)));
+                            clicked => { root.submit(true); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ProjectModal inherits Rectangle {
+    in property <string> title;
+    in property <string> error-text: "";
+    in property <bool> saving: false;
+    in-out property <string> name;
+    in property <[SlintServerItem]> servers;
+
+    callback close();
+    callback toggle-server(id: string);
+    callback select-all();
+    callback clear-all();
+    callback save();
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 480px;
+        height: min(560px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.title;
+                close-clicked => { root.close(); }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 18px;
+                spacing: 12px;
+
+                if root.error-text != "": FluxBanner {
+                    text: root.error-text;
+                    kind: "error";
+                }
+
+                VerticalLayout {
+                    spacing: 5px;
+                    Text {
+                        text: L.project-name;
+                        font-family: Theme.font-ui;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                    }
+                    FluxInput {
+                        text <=> root.name;
+                        placeholder: L.project-name-placeholder;
+                        accepted => { root.save(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: L.project-servers;
+                        font-family: Theme.font-ui;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                    FluxButton {
+                        label: L.project-select-all;
+                        variant: "ghost";
+                        btn-height: 24px;
+                        h-padding: 8px;
+                        font-size: 11px;
+                        clicked => { root.select-all(); }
+                    }
+                    FluxButton {
+                        label: L.project-clear-all;
+                        variant: "ghost";
+                        btn-height: 24px;
+                        h-padding: 8px;
+                        font-size: 11px;
+                        clicked => { root.clear-all(); }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 6px;
+                    background: Theme.bg-root;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+
+                    if root.servers.length == 0: Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        height: parent.height;
+                        text: L.project-servers-empty;
+                        font-family: Theme.font-ui;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if root.servers.length > 0: Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: root.servers.length * 46px;
+
+                        VerticalLayout {
+                            for srv in root.servers: Rectangle {
+                                height: 46px;
+                                background: srv.selected || ps-ta.has-hover ? Theme.bg-hover : transparent;
+                                ps-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-server(srv.id); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 15px;
+                                            height: 15px;
+                                            border-radius: 4px;
+                                            background: srv.selected ? Theme.accent : Theme.bg-input;
+                                            border-width: 1px;
+                                            border-color: srv.selected ? Theme.accent : Theme.border-strong;
+                                            if srv.selected: FluxIcon {
+                                                x: 2px;
+                                                y: 2px;
+                                                source: @image-url("../icons/ui/check.svg");
+                                                icon-size: 11px;
+                                                tint: #ffffff;
+                                            }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluxIcon {
+                                            source: srv.is-local
+                                                ? @image-url("../icons/ui/monitor.svg")
+                                                : @image-url("../icons/ui/server.svg");
+                                            icon-size: 14px;
+                                            tint: Theme.text-muted;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        Text {
+                                            text: srv.name;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12.5px;
+                                            color: Theme.text-primary;
+                                        }
+                                        Text {
+                                            text: srv.subtitle;
+                                            font-family: Theme.font-mono;
+                                            font-size: 10.5px;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Theme.row-divider;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: L.project-servers-hint;
+                    font-family: Theme.font-ui;
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                }
+            }
+
+            Rectangle {
+                height: 52px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-cancel;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.saving ? L.common-saving : L.common-save;
+                            variant: "primary";
+                            enabled: !root.saving && root.name != "";
+                            clicked => { root.save(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CommandLibraryModal inherits Rectangle {
+    in property <[SlintCustomCommandItem]> commands;
+    in-out property <string> search-query: "";
+    in property <string> count-badge: "";
+
+    callback close();
+    callback search-changed(query: string);
+    callback new-command();
+    callback edit-command(id: string);
+    callback delete-command(id: string);
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 560px;
+        height: 520px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: L.command-library-title;
+                badge-text: root.count-badge;
+                subtitle: L.command-library-hint;
+                close-clicked => { root.close(); }
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 12px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                FluxInput {
+                    horizontal-stretch: 1;
+                    text <=> root.search-query;
+                    placeholder: L.command-library-search;
+                    has-leading-icon: true;
+                    leading-icon: @image-url("../icons/ui/search.svg");
+                    box-height: 32px;
+                    edited(v) => { root.search-changed(v); }
+                }
+                FluxButton {
+                    label: L.command-library-add;
+                    variant: "primary";
+                    btn-height: 32px;
+                    has-icon: true;
+                    icon: @image-url("../icons/ui/plus.svg");
+                    clicked => { root.new-command(); }
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                if root.commands.length == 0: Text {
+                    text: root.search-query != "" ? L.sidebar-no-match : L.command-library-empty;
+                    font-family: Theme.font-ui;
+                    font-size: 12.5px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.commands.length > 0: Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: root.commands.length * 60px + 12px;
+
+                    VerticalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-bottom: 12px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        for cmd in root.commands: Rectangle {
+                            height: 54px;
+                            border-radius: 8px;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 10px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        if cmd.alias != "": Text {
+                                            text: cmd.alias;
+                                            font-family: Theme.font-mono;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: Theme.accent;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            height: 17px;
+                                            horizontal-stretch: 0;
+                                            border-radius: 4px;
+                                            background: Theme.bg-chrome;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            HorizontalLayout {
+                                                padding-left: 5px;
+                                                padding-right: 5px;
+                                                Text {
+                                                    text: cmd.scope-label;
+                                                    font-family: Theme.font-ui;
+                                                    font-size: 10px;
+                                                    color: Theme.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        if cmd.server-summary != "": Text {
+                                            text: cmd.server-summary;
+                                            font-family: Theme.font-ui;
+                                            font-size: 10.5px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    Text {
+                                        text: cmd.command;
+                                        font-family: Theme.font-mono;
+                                        font-size: 12px;
+                                        color: Theme.text-primary;
+                                        overflow: elide;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIconButton {
+                                        icon: @image-url("../icons/ui/edit-3.svg");
+                                        icon-size: 13px;
+                                        btn-size: 26px;
+                                        clicked => { root.edit-command(cmd.id); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIconButton {
+                                        icon: @image-url("../icons/ui/trash-2.svg");
+                                        icon-size: 13px;
+                                        btn-size: 26px;
+                                        danger-hover: true;
+                                        clicked => { root.delete-command(cmd.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 50px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 16px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-close;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CommandModal inherits Rectangle {
+    in property <string> title;
+    in property <string> error-text: "";
+    in property <bool> saving: false;
+    in-out property <string> alias;
+    in-out property <string> command;
+    in-out property <string> scope: "global"; // "global" | "server"
+    in property <[SlintServerItem]> servers;
+
+    callback close();
+    callback toggle-server(id: string);
+    callback save();
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 480px;
+        height: min(540px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.title;
+                close-clicked => { root.close(); }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: parent.width;
+                VerticalLayout {
+                    width: parent.width;
+                    padding: 18px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    if root.error-text != "": FluxBanner {
+                        text: root.error-text;
+                        kind: "error";
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: L.command-library-alias;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        FluxInput {
+                            text <=> root.alias;
+                            placeholder: L.command-library-alias-placeholder;
+                            monospace: true;
+                        }
+                        Text {
+                            text: L.command-library-alias-hint;
+                            font-family: Theme.font-ui;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: L.command-library-command;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        FluxInput {
+                            text <=> root.command;
+                            placeholder: L.command-library-command-placeholder;
+                            monospace: true;
+                        }
+                        Text {
+                            text: L.command-library-command-hint;
+                            font-family: Theme.font-ui;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: L.command-library-scope;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for opt in [
+                                { id: "global", label: L.command-library-scope-global },
+                                { id: "server", label: L.command-library-scope-server },
+                            ]: Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-radius: 6px;
+                                background: root.scope == opt.id ? Theme.bg-active : Theme.bg-input;
+                                border-width: 1px;
+                                border-color: root.scope == opt.id ? Theme.accent : Theme.border;
+                                sc-opt := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.scope = opt.id; }
+                                }
+                                Text {
+                                    text: opt.label;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-primary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.scope == "server": VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: L.command-library-servers;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        Rectangle {
+                            height: 150px;
+                            border-radius: 8px;
+                            background: Theme.bg-root;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            clip: true;
+                            Flickable {
+                                width: parent.width;
+                                height: parent.height;
+                                content-height: root.servers.length * 42px;
+                                VerticalLayout {
+                                    for srv in root.servers: Rectangle {
+                                        height: 42px;
+                                        background: srv.selected || cs-ta.has-hover ? Theme.bg-hover : transparent;
+                                        cs-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.toggle-server(srv.id); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 14px;
+                                                    height: 14px;
+                                                    border-radius: 4px;
+                                                    background: srv.selected ? Theme.accent : Theme.bg-input;
+                                                    border-width: 1px;
+                                                    border-color: srv.selected ? Theme.accent : Theme.border-strong;
+                                                    if srv.selected: FluxIcon {
+                                                        x: 2px;
+                                                        y: 2px;
+                                                        source: @image-url("../icons/ui/check.svg");
+                                                        icon-size: 10px;
+                                                        tint: #ffffff;
+                                                    }
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                Text {
+                                                    text: srv.name;
+                                                    font-family: Theme.font-ui;
+                                                    font-size: 12px;
+                                                    color: Theme.text-primary;
+                                                }
+                                                Text {
+                                                    text: srv.subtitle;
+                                                    font-family: Theme.font-mono;
+                                                    font-size: 10.5px;
+                                                    color: Theme.text-muted;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 52px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-cancel;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.saving ? L.common-saving : L.common-save;
+                            variant: "primary";
+                            enabled: !root.saving && root.command != "";
+                            clicked => { root.save(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PortForwardModal inherits Rectangle {
+    in property <string> server-label;
+    in property <string> error-text: "";
+    in property <bool> busy: false;
+    in-out property <string> kind: "local";
+    in-out property <string> bind-host: "127.0.0.1";
+    in-out property <string> bind-port: "8080";
+    in-out property <string> target-host: "127.0.0.1";
+    in-out property <string> target-port: "80";
+
+    in property <[SlintPortForwardRule]> saved-forwards;
+    in property <[SlintPortForwardInfo]> active-forwards;
+
+    callback close();
+    callback start-forward();
+    callback start-saved(rule: SlintPortForwardRule);
+    callback stop-forward(id: string);
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 520px;
+        height: min(600px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: L.forward-title;
+                subtitle: L.forward-subtitle + " · " + root.server-label;
+                close-clicked => { root.close(); }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: parent.width;
+
+                VerticalLayout {
+                    width: parent.width;
+                    padding: 18px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    if root.error-text != "": FluxBanner {
+                        text: root.error-text;
+                        kind: "error";
+                    }
+
+                    // Kind selector cards
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for opt in [
+                            { id: "local", title: L.forward-kind-local, desc: L.forward-kind-local-desc },
+                            { id: "remote", title: L.forward-kind-remote, desc: L.forward-kind-remote-desc },
+                            { id: "dynamic", title: L.forward-kind-dynamic, desc: L.forward-kind-dynamic-desc },
+                        ]: Rectangle {
+                            height: 60px;
+                            horizontal-stretch: 1;
+                            border-radius: 5px;
+                            background: root.kind == opt.id ? Theme.bg-active : Theme.bg-chrome;
+                            border-width: 1px;
+                            border-color: root.kind == opt.id ? Theme.border-strong : Theme.border;
+                            kt-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.kind = opt.id;
+                                    if (opt.id == "local") {
+                                        root.bind-port = "8080";
+                                        root.target-port = "80";
+                                    } else if (opt.id == "remote") {
+                                        root.bind-port = "9000";
+                                        root.target-port = "3000";
+                                    } else {
+                                        root.bind-port = "1080";
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 3px;
+                                alignment: center;
+                                Text {
+                                    text: opt.title;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: opt.desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 10px;
+                                    color: Theme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: L.forward-bind;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            FluxInput {
+                                horizontal-stretch: 1;
+                                text <=> root.bind-host;
+                                placeholder: "127.0.0.1";
+                                monospace: true;
+                            }
+                            FluxInput {
+                                width: 96px;
+                                text <=> root.bind-port;
+                                placeholder: "8080";
+                                monospace: true;
+                            }
+                        }
+                        Text {
+                            text: L.forward-bind-hint;
+                            font-family: Theme.font-ui;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                        }
+                    }
+
+                    if root.kind != "dynamic": VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: L.forward-target;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            FluxInput {
+                                horizontal-stretch: 1;
+                                text <=> root.target-host;
+                                placeholder: "127.0.0.1";
+                                monospace: true;
+                            }
+                            FluxInput {
+                                width: 96px;
+                                text <=> root.target-port;
+                                placeholder: "80";
+                                monospace: true;
+                            }
+                        }
+                    }
+
+                    if root.kind == "remote": Text {
+                        text: L.forward-remote-hint;
+                        font-family: Theme.font-ui;
+                        font-size: 11px;
+                        color: Theme.warn-text;
+                    }
+
+                    FluxButton {
+                        label: L.forward-start;
+                        variant: "primary";
+                        enabled: !root.busy;
+                        fill-width: true;
+                        has-icon: true;
+                        icon: @image-url("../icons/ui/play.svg");
+                        icon-size: 12px;
+                        clicked => { root.start-forward(); }
+                    }
+
+                    if root.saved-forwards.length > 0: VerticalLayout {
+                        padding-top: 6px;
+                        spacing: 6px;
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        Text {
+                            text: L.forward-saved-title;
+                            font-family: Theme.font-ui;
+                            font-size: 11.5px;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        for rule in root.saved-forwards: Rectangle {
+                            height: 42px;
+                            border-radius: 7px;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text {
+                                        text: rule.route-label;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11.5px;
+                                        color: Theme.text-primary;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: rule.kind-label;
+                                        font-family: Theme.font-ui;
+                                        font-size: 10px;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxButton {
+                                        label: L.forward-start-short;
+                                        variant: "secondary";
+                                        enabled: !root.busy;
+                                        btn-height: 26px;
+                                        h-padding: 9px;
+                                        font-size: 11px;
+                                        has-icon: true;
+                                        icon: @image-url("../icons/ui/play.svg");
+                                        icon-size: 10px;
+                                        clicked => { root.start-saved(rule); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Active session tunnels
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    Text {
+                        text: L.forward-temp-title;
+                        font-family: Theme.font-ui;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                    }
+
+                    if root.active-forwards.length == 0: Text {
+                        text: L.forward-empty;
+                        font-family: Theme.font-ui;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                    }
+
+                    for fwd in root.active-forwards: Rectangle {
+                        height: 46px;
+                        border-radius: 7px;
+                        background: Theme.bg-elevated;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 7px;
+                                    height: 7px;
+                                    border-radius: 4px;
+                                    background: fwd.active ? Theme.success : Theme.danger;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: fwd.route-label;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11.5px;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: fwd.error != "" ? fwd.error : (fwd.kind-label + (fwd.active ? " · " + L.forward-running : ""));
+                                    font-family: Theme.font-ui;
+                                    font-size: 10px;
+                                    color: fwd.error != "" ? Theme.danger-text : Theme.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                FluxButton {
+                                    label: L.forward-stop;
+                                    variant: "danger";
+                                    btn-height: 26px;
+                                    h-padding: 9px;
+                                    font-size: 11px;
+                                    has-icon: true;
+                                    icon: @image-url("../icons/ui/pause.svg");
+                                    icon-size: 10px;
+                                    clicked => { root.stop-forward(fwd.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 50px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 18px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-close;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

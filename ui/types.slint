@@ -1,0 +1,264 @@
+export struct SlintChatSummary {
+    id: string,
+    project-id: string,
+    title: string,
+    time-label: string,
+    is-active: bool,
+}
+
+export struct SlintProjectItem {
+    id: string,
+    name: string,
+    server-count-label: string,
+    connected-count: int,
+    connected-label: string,
+    is-active: bool,
+    collapsed: bool,
+    chats: [SlintChatSummary],
+}
+
+export struct SlintServerItem {
+    id: string,
+    name: string,
+    host: string,
+    port: int,
+    username: string,
+    subtitle: string,
+    is-local: bool,
+    is-private-key: bool,
+    has-ai-account: bool,
+    ai-account-label: string,
+    forward-count: int,
+    forwards-label: string,
+    connected: bool,
+    connecting: bool,
+    selected: bool,
+}
+
+export struct SlintSessionTab {
+    tab-id: string,
+    session-id: string,
+    title: string,
+    tooltip: string,
+    status: string, // "connected" | "connecting" | "disconnected"
+    is-local: bool,
+    sftp-available: bool,
+    is-active: bool,
+}
+
+export struct SlintTerminalTab {
+    terminal-id: string,
+    title: string,
+    status: string, // "connected" | "disconnected"
+    is-active: bool,
+}
+
+export struct SlintTerminalSpan {
+    x-col: int,
+    width-cols: int,
+    text: string,
+    fg: color,
+    bg: color,
+    has-bg: bool,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    is-wide: bool,
+}
+
+export struct SlintTerminalRow {
+    row-idx: int,
+    spans: [SlintTerminalSpan],
+}
+
+export struct SlintTerminalBlockRect {
+    block-id: int,
+    top-row: int,
+    height-rows: int,
+}
+
+export struct SlintCompletionItem {
+    key: string,
+    label: string,
+    detail: string,
+    is-custom: bool,
+    is-recent: bool,
+    is-selected: bool,
+}
+
+export struct SlintAiToolCall {
+    id: string,
+    command: string,
+    purpose: string,
+    status: string, // "pending" | "running" | "ok" | "failed" | "rejected"
+    auto-approved: bool,
+    risky: bool,
+    workspace-name: string,
+    selected-session-id: string,
+    selected-server-title: string,
+    stdout: string,
+    stderr: string,
+    exit-code-label: string,
+    truncated: bool,
+    timed-out: bool,
+    error: string,
+}
+
+export struct SlintAiTableCell {
+    styled-text: styled-text,
+    weight: int,
+}
+
+export struct SlintAiTableRow {
+    cells: [SlintAiTableCell],
+}
+
+export struct SlintAiMarkdownBlock {
+    kind: string, // "paragraph" | "heading" | "code" | "list-item" | "quote" | "table" | "hr"
+    is-code: bool,
+    heading-level: int,
+    indent-level: int,
+    bullet-label: string,
+    is-ordered: bool,
+    language: string,
+    code-text: string,
+    styled-text: styled-text,
+    table-headers: [SlintAiTableCell],
+    table-rows: [SlintAiTableRow],
+}
+
+export struct SlintAiMessage {
+    id: string,
+    role: string, // "user" | "assistant"
+    raw-content: string,
+    blocks: [SlintAiMarkdownBlock],
+    streaming: bool,
+    stopped: bool,
+    error: string,
+    tool-calls: [SlintAiToolCall],
+}
+
+export struct SlintAiTerminalEntry {
+    id: string,
+    server-name: string,
+    command: string,
+    purpose: string,
+    status: string,
+    auto-approved: bool,
+    stdout: string,
+    stderr: string,
+    exit-code-label: string,
+    truncated: bool,
+    timed-out: bool,
+    error: string,
+}
+
+export struct SlintAiModelMenuGroup {
+    provider-id: string,
+    provider-name: string,
+    provider-short: string,
+    is-local: bool,
+}
+
+export struct SlintAiModelMenuItem {
+    provider-id: string,
+    provider-name: string,
+    model: string,
+    is-current: bool,
+}
+
+export struct SlintSftpTreeNode {
+    path: string,
+    name: string,
+    depth: int,
+    expanded: bool,
+    loading: bool,
+    error: string,
+    is-current: bool,
+    is-root: bool,
+    is-home: bool,
+}
+
+export struct SlintSftpEntry {
+    name: string,
+    path: string,
+    is-dir: bool,
+    is-symlink: bool,
+    size-label: string,
+    permissions: string,
+    modified-label: string,
+}
+
+export struct SlintTransferItem {
+    transfer-id: string,
+    direction: string, // "upload" | "download"
+    file-name: string,
+    progress-pct: int,
+    status: string, // "running" | "completed" | "cancelled" | "failed"
+    status-label: string,
+}
+
+export struct SlintCustomCommandItem {
+    id: string,
+    alias: string,
+    command: string,
+    is-global: bool,
+    scope-label: string,
+    server-summary: string,
+}
+
+export struct SlintPortForwardRule {
+    id: string,
+    kind: string, // "local" | "remote" | "dynamic"
+    route-label: string,
+    kind-label: string,
+    bind-host: string,
+    bind-port: string,
+    target-host: string,
+    target-port: string,
+}
+
+export struct SlintPortForwardInfo {
+    id: string,
+    kind: string,
+    route-label: string,
+    kind-label: string,
+    active: bool,
+    error: string,
+}
+
+export struct SlintKnownHostItem {
+    host-port: string,
+    key-type: string,
+    fingerprint: string,
+    trusted-at: string,
+}
+
+export struct SlintSshConfigHostItem {
+    alias: string,
+    label: string,
+}
+
+export struct SlintQuickSearchItem {
+    kind: string, // "project" | "server" | "chat" | "command"
+    id: string,
+    project-id: string,
+    title: string,
+    subtitle: string,
+    is-active: bool,
+}
+
+export struct SlintAiProviderPresetItem {
+    id: string,
+    name: string,
+    short: string,
+    category: string, // "cloud" | "local" | "custom"
+    configured: bool,
+    is-active: bool,
+    is-selected: bool,
+}
+
+export struct SlintSelectOption {
+    id: string,
+    label: string,
+}

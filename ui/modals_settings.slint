@@ -1,0 +1,2204 @@
+import { L } from "i18n.slint";
+import { Theme } from "theme.slint";
+import {
+    SlintAiProviderPresetItem,
+    SlintKnownHostItem,
+    SlintQuickSearchItem,
+    SlintSelectOption,
+} from "types.slint";
+import {
+    FluxBanner,
+    FluxButton,
+    FluxCheckbox,
+    FluxIcon,
+    FluxIconButton,
+    FluxInput,
+    ModalBackdrop,
+    ModalHeader,
+} from "widgets.slint";
+
+export component HostKeyModal inherits Rectangle {
+    in property <bool> changed-warning: false;
+    in property <string> title;
+    in property <string> description;
+    in property <string> new-algorithm-warning: "";
+    in property <string> key-type;
+    in property <string> expected-fingerprint: "";
+    in property <string> current-fingerprint;
+    in property <string> current-label;
+    in property <string> trust-label;
+    in property <bool> busy: false;
+
+    callback close();
+    callback trust();
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 500px;
+        height: min(460px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: root.changed-warning ? Theme.danger : Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.title;
+                close-clicked => { root.close(); }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: parent.width;
+                VerticalLayout {
+                    width: parent.width;
+                    padding: 18px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    FluxBanner {
+                        text: root.description;
+                        kind: root.changed-warning ? "error" : "warn";
+                    }
+
+                    if root.new-algorithm-warning != "": FluxBanner {
+                        text: root.new-algorithm-warning;
+                        kind: "warn";
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: L.host-key-key-type;
+                            font-family: Theme.font-ui;
+                            font-size: 11.5px;
+                            color: Theme.text-muted;
+                        }
+                        Rectangle {
+                            height: 32px;
+                            border-radius: 6px;
+                            background: Theme.bg-input;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Text {
+                                    text: root.key-type;
+                                    font-family: Theme.font-mono;
+                                    font-size: 12px;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.expected-fingerprint != "": VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: L.host-key-expected;
+                            font-family: Theme.font-ui;
+                            font-size: 11.5px;
+                            color: Theme.text-muted;
+                        }
+                        Rectangle {
+                            border-radius: 6px;
+                            background: Theme.bg-input;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding: 9px;
+                                Text {
+                                    text: root.expected-fingerprint;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11.5px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: root.current-label;
+                            font-family: Theme.font-ui;
+                            font-size: 11.5px;
+                            color: Theme.text-muted;
+                        }
+                        Rectangle {
+                            border-radius: 6px;
+                            background: Theme.bg-input;
+                            border-width: 1px;
+                            border-color: root.changed-warning ? Theme.danger : Theme.border;
+                            HorizontalLayout {
+                                padding: 9px;
+                                Text {
+                                    text: root.current-fingerprint;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11.5px;
+                                    color: Theme.text-primary;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 52px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.host-key-cancel;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.trust-label;
+                            variant: root.changed-warning ? "danger" : "primary";
+                            enabled: !root.busy;
+                            clicked => { root.trust(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component KnownHostsModal inherits Rectangle {
+    in property <[SlintKnownHostItem]> hosts;
+    callback close();
+    callback remove-host(host-port: string);
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 560px;
+        height: 460px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: L.known-hosts-title;
+                close-clicked => { root.close(); }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                if root.hosts.length == 0: Text {
+                    text: L.known-hosts-empty;
+                    font-family: Theme.font-ui;
+                    font-size: 12.5px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.hosts.length > 0: Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: root.hosts.length * 60px + 16px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        for item in root.hosts: Rectangle {
+                            height: 52px;
+                            border-radius: 8px;
+                            background: Theme.bg-root;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 10px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: item.host-port;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12.5px;
+                                            font-weight: 600;
+                                            color: Theme.text-primary;
+                                        }
+                                        Text {
+                                            text: item.key-type;
+                                            font-family: Theme.font-ui;
+                                            font-size: 11px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: item.fingerprint;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11px;
+                                        color: Theme.text-secondary;
+                                        overflow: elide;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIconButton {
+                                        icon: @image-url("../icons/ui/trash-2.svg");
+                                        icon-size: 13px;
+                                        btn-size: 28px;
+                                        danger-hover: true;
+                                        clicked => { root.remove-host(item.host-port); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 50px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 16px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-close;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component QuickSearchModal inherits Rectangle {
+    in-out property <string> query: "";
+    in property <[SlintQuickSearchItem]> items;
+
+    callback close();
+    callback query-changed(q: string);
+    callback move-selection(delta: int);
+    callback accept-selected();
+    callback select-item(index: int);
+
+    public function focus-search() {
+        search-box.focus-input();
+    }
+
+    ModalBackdrop {
+        visible: root.visible;
+        close-requested => { root.close(); }
+    }
+
+    Rectangle {
+        width: 560px;
+        height: 420px;
+        x: (parent.width - self.width) / 2;
+        y: min(88px, (parent.height - self.height) / 3);
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000099;
+
+        TouchArea {}
+
+        FocusScope {
+            enabled: root.visible;
+            width: parent.width;
+            height: parent.height;
+            capture-key-pressed(ev) => {
+                if (ev.text == Key.UpArrow) {
+                    root.move-selection(-1);
+                    return accept;
+                }
+                if (ev.text == Key.DownArrow) {
+                    root.move-selection(1);
+                    return accept;
+                }
+                if (ev.text == Key.Return) {
+                    root.accept-selected();
+                    return accept;
+                }
+                if (ev.text == Key.Escape) {
+                    root.close();
+                    return accept;
+                }
+                reject
+            }
+
+            VerticalLayout {
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    search-box := FluxInput {
+                        horizontal-stretch: 1;
+                        text <=> root.query;
+                        placeholder: L.search-placeholder;
+                        has-leading-icon: true;
+                        leading-icon: @image-url("../icons/ui/search.svg");
+                        box-height: 36px;
+                        edited(v) => { root.query-changed(v); }
+                    }
+                    FluxIconButton {
+                        icon: @image-url("../icons/ui/x.svg");
+                        icon-size: 15px;
+                        btn-size: 36px;
+                        clicked => { root.close(); }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+
+                    if root.items.length == 0: Text {
+                        text: L.search-empty;
+                        font-family: Theme.font-ui;
+                        font-size: 12.5px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    if root.items.length > 0: Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: root.items.length * 36px + 16px;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            alignment: start;
+
+                            for item[idx] in root.items: Rectangle {
+                                height: 34px;
+                                border-radius: 4px;
+                                background: item.is-active
+                                    ? Theme.bg-active
+                                    : (qs-ta.has-hover ? Theme.bg-hover : transparent);
+
+                                if item.is-active: Rectangle {
+                                    x: 0;
+                                    y: 7px;
+                                    width: 2px;
+                                    height: parent.height - 14px;
+                                    border-radius: 1px;
+                                    background: Theme.accent;
+                                }
+
+                                qs-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-item(idx); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 9px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluxIcon {
+                                            source: item.kind == "project"
+                                                ? @image-url("../icons/ui/folder.svg")
+                                                : item.kind == "chat"
+                                                    ? @image-url("../icons/ui/message-square.svg")
+                                                    : item.kind == "command"
+                                                        ? @image-url("../icons/ui/square-terminal.svg")
+                                                        : @image-url("../icons/ui/server.svg");
+                                            icon-size: 13px;
+                                            tint: item.is-active ? Theme.text-primary : Theme.text-muted;
+                                        }
+                                    }
+                                    Text {
+                                        text: item.title;
+                                        font-family: Theme.font-ui;
+                                        font-size: 12.5px;
+                                        font-weight: 500;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                        max-width: 240px;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: item.subtitle;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 30px;
+                    background: Theme.bg-chrome;
+                    Rectangle {
+                        y: 0;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        Text {
+                            text: L.search-hint;
+                            font-family: Theme.font-ui;
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsModal inherits Rectangle {
+    in-out property <int> active-tab: 0; // 0: General, 1: Terminal, 2: AI, 3: Security
+    in property <bool> ai-configured: false;
+
+    // General state
+    in property <string> theme-setting: "dark"; // "system" | "light" | "dark"
+    in property <string> locale-setting: "auto"; // "auto" | "zh-CN" | "en-US"
+
+    // Terminal state
+    in-out property <bool> preview-local: false;
+    in property <color> preview-bg: #070708;
+    in property <color> preview-fg: #ffffff;
+    in property <color> preview-cursor-color: #2f71e3;
+    in property <color> preview-accent-green: #5fd196;
+    in property <color> preview-accent-blue: #669df6;
+    in property <string> preview-font-family: "Consolas";
+    in property <int> preview-font-size: 14;
+    in property <string> preview-cursor-style: "bar";
+    in property <string> term-font-id: "jetbrains";
+    in property <int> term-font-size: 14;
+    in property <string> term-scheme-id: "follow";
+    in property <string> term-cursor-style: "bar";
+    in property <bool> term-cursor-blink: true;
+    in property <bool> term-completion: true;
+    in property <string> term-local-mode: "follow";
+    in property <[SlintSelectOption]> font-options;
+    in property <[SlintSelectOption]> scheme-options;
+
+    // AI state
+    in-out property <string> ai-provider-search: "";
+    in property <[SlintAiProviderPresetItem]> ai-providers;
+    in property <string> ai-selected-id: "deepseek";
+    in property <string> ai-selected-name: "DeepSeek";
+    in property <string> ai-selected-category: "cloud";
+    in property <bool> ai-selected-is-active: false;
+    in property <bool> ai-selected-has-key: false;
+    in-out property <string> ai-base-url;
+    in-out property <string> ai-api-key;
+    in-out property <bool> ai-show-key: false;
+    in-out property <string> ai-model;
+    in-out property <string> ai-model-filter: "";
+    in property <[string]> ai-preset-models;
+    in property <[string]> ai-fetched-models;
+    in property <bool> ai-fetching: false;
+    in property <bool> ai-saving: false;
+    in property <string> ai-error: "";
+    in property <string> ai-saved-hint: "";
+
+    // Known hosts state
+    in property <[SlintKnownHostItem]> known-hosts;
+
+    callback close();
+    callback set-theme(theme: string);
+    callback set-locale(locale: string);
+    callback toggle-preview-local(local: bool);
+    callback open-backup-export();
+    callback open-backup-import();
+
+    callback set-term-font(id: string);
+    callback change-term-font-size(delta: int);
+    callback set-term-scheme(id: string);
+    callback set-term-cursor-style(style: string);
+    callback set-term-cursor-blink(blink: bool);
+    callback set-term-completion(enabled: bool);
+    callback set-term-local-mode(mode: string);
+
+    callback ai-search-changed(q: string);
+    callback ai-select-provider(id: string);
+    callback ai-reset-url();
+    callback ai-clear-key();
+    callback ai-fetch-models();
+    callback ai-save-config(activate: bool);
+
+    callback remove-known-host(host-port: string);
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: min(780px, parent.width - 36px);
+        height: min(580px, parent.height - 44px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000078;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: L.settings-title;
+                close-clicked => { root.close(); }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                // Left Tab Nav (Flat native settings list)
+                Rectangle {
+                    width: 164px;
+                    background: Theme.bg-chrome;
+
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 2px;
+                        alignment: start;
+
+                        for tab in [
+                            { idx: 0, label: L.settings-tab-general, icon: @image-url("../icons/ui/sliders-horizontal.svg"), warn: false },
+                            { idx: 1, label: L.settings-tab-terminal, icon: @image-url("../icons/ui/terminal.svg"), warn: false },
+                            { idx: 2, label: L.settings-tab-ai, icon: @image-url("../icons/ui/cpu.svg"), warn: !root.ai-configured },
+                            { idx: 3, label: L.settings-tab-security, icon: @image-url("../icons/ui/shield.svg"), warn: false },
+                        ]: Rectangle {
+                            height: 30px;
+                            border-radius: 4px;
+                            background: root.active-tab == tab.idx
+                                ? Theme.bg-active
+                                : (nav-ta.has-hover ? Theme.bg-hover : transparent);
+                            nav-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.active-tab = tab.idx; }
+                            }
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxIcon {
+                                        source: tab.icon;
+                                        icon-size: 13.5px;
+                                        tint: root.active-tab == tab.idx ? Theme.text-primary : Theme.text-secondary;
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: tab.label;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    font-weight: root.active-tab == tab.idx ? 550 : 450;
+                                    color: root.active-tab == tab.idx ? Theme.active-fg : Theme.text-secondary;
+                                    vertical-alignment: center;
+                                }
+                                if tab.warn: VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: Theme.warning;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        height: parent.height;
+                        background: Theme.border;
+                    }
+                }
+
+                // Right Content Area
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+
+                    // Tab 0: General
+                    if root.active-tab == 0: Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: parent.width;
+                        VerticalLayout {
+                            width: parent.width;
+                            padding: 20px;
+                            spacing: 20px;
+                            alignment: start;
+
+                            // Appearance
+                            VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: L.settings-general-appearance;
+                                    font-family: Theme.font-ui;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: L.settings-general-appearance-desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    for item in [
+                                        { id: "system", label: L.settings-general-theme-system, icon: @image-url("../icons/ui/monitor.svg") },
+                                        { id: "light", label: L.settings-general-theme-light, icon: @image-url("../icons/ui/sun.svg") },
+                                        { id: "dark", label: L.settings-general-theme-dark, icon: @image-url("../icons/ui/moon.svg") },
+                                    ]: Rectangle {
+                                        height: 34px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 7px;
+                                        background: root.theme-setting == item.id ? Theme.bg-active : Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: root.theme-setting == item.id ? Theme.accent : Theme.border;
+                                        th-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.set-theme(item.id); }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            alignment: center;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                FluxIcon {
+                                                    source: item.icon;
+                                                    icon-size: 13px;
+                                                    tint: root.theme-setting == item.id ? Theme.accent : Theme.text-secondary;
+                                                }
+                                            }
+                                            Text {
+                                                text: item.label;
+                                                font-family: Theme.font-ui;
+                                                font-size: 12px;
+                                                color: Theme.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Language
+                            VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: L.settings-general-language;
+                                    font-family: Theme.font-ui;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: L.settings-general-language-desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    for item in [
+                                        { id: "auto", label: L.locale-auto },
+                                        { id: "zh-CN", label: L.locale-zh-cn },
+                                        { id: "en-US", label: L.locale-en-us },
+                                    ]: Rectangle {
+                                        height: 34px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 7px;
+                                        background: root.locale-setting == item.id ? Theme.bg-active : Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: root.locale-setting == item.id ? Theme.accent : Theme.border;
+                                        loc-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.set-locale(item.id); }
+                                        }
+                                        Text {
+                                            text: item.label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12px;
+                                            color: Theme.text-primary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Backup & Migration
+                            VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: L.settings-general-backup;
+                                    font-family: Theme.font-ui;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: L.settings-general-backup-desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    FluxButton {
+                                        label: L.settings-general-backup-export;
+                                        variant: "secondary";
+                                        has-icon: true;
+                                        icon: @image-url("../icons/ui/file-down.svg");
+                                        clicked => { root.open-backup-export(); }
+                                    }
+                                    FluxButton {
+                                        label: L.settings-general-backup-import;
+                                        variant: "secondary";
+                                        has-icon: true;
+                                        icon: @image-url("../icons/ui/file-up.svg");
+                                        clicked => { root.open-backup-import(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Tab 1: Terminal
+                    if root.active-tab == 1: Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: parent.width;
+                        VerticalLayout {
+                            width: parent.width;
+                            padding: 20px;
+                            spacing: 16px;
+                            alignment: start;
+
+                            // Live preview card
+                            Rectangle {
+                                height: 102px;
+                                border-radius: 8px;
+                                background: root.preview-bg;
+                                border-width: 1px;
+                                border-color: Theme.border;
+
+                                // Top-right preview mode toggle
+                                Rectangle {
+                                    x: parent.width - 144px;
+                                    y: 8px;
+                                    width: 136px;
+                                    height: 24px;
+                                    border-radius: 6px;
+                                    background: Theme.bg-panel;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    HorizontalLayout {
+                                        padding: 2px;
+                                        spacing: 2px;
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            border-radius: 4px;
+                                            background: !root.preview-local ? Theme.bg-active : transparent;
+                                            pr-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => {
+                                                    root.preview-local = false;
+                                                    root.toggle-preview-local(false);
+                                                }
+                                            }
+                                            Text {
+                                                text: L.settings-terminal-preview-remote;
+                                                font-family: Theme.font-ui;
+                                                font-size: 10.5px;
+                                                color: !root.preview-local ? Theme.active-fg : Theme.text-secondary;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            border-radius: 4px;
+                                            background: root.preview-local ? Theme.bg-active : transparent;
+                                            pl-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => {
+                                                    root.preview-local = true;
+                                                    root.toggle-preview-local(true);
+                                                }
+                                            }
+                                            Text {
+                                                text: L.settings-terminal-preview-local;
+                                                font-family: Theme.font-ui;
+                                                font-size: 10.5px;
+                                                color: root.preview-local ? Theme.active-fg : Theme.text-secondary;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 4px;
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        spacing: 0;
+                                        alignment: start;
+                                        Text {
+                                            text: root.preview-local ? "~/work " : "ops@prod-01 ";
+                                            font-family: root.preview-font-family;
+                                            font-size: root.preview-font-size * 1px;
+                                            color: root.preview-accent-green;
+                                        }
+                                        Text {
+                                            text: root.preview-local ? "% " : ":~$ ";
+                                            font-family: root.preview-font-family;
+                                            font-size: root.preview-font-size * 1px;
+                                            color: root.preview-accent-blue;
+                                        }
+                                        Text {
+                                            text: "systemctl status nginx";
+                                            font-family: root.preview-font-family;
+                                            font-size: root.preview-font-size * 1px;
+                                            color: root.preview-fg;
+                                        }
+                                        Rectangle {
+                                            width: root.preview-cursor-style == "bar" ? 2px : 8px;
+                                            height: root.preview-cursor-style == "underline" ? 2px : 16px;
+                                            y: root.preview-cursor-style == "underline" ? 14px : 1px;
+                                            background: root.preview-cursor-color;
+                                        }
+                                    }
+                                    Text {
+                                        text: "● nginx.service - active (running)";
+                                        font-family: root.preview-font-family;
+                                        font-size: root.preview-font-size * 1px;
+                                        color: root.preview-fg.with-alpha(0.78);
+                                    }
+                                }
+                            }
+
+                            // Font & size
+                            VerticalLayout {
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text {
+                                            text: L.settings-terminal-font;
+                                            font-family: Theme.font-ui;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            color: Theme.text-primary;
+                                        }
+                                        Text {
+                                            text: L.settings-terminal-font-desc;
+                                            font-family: Theme.font-ui;
+                                            font-size: 11.5px;
+                                            color: Theme.text-secondary;
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        alignment: end;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            FluxIconButton {
+                                                icon: @image-url("../icons/ui/minus.svg");
+                                                icon-size: 12px;
+                                                btn-size: 26px;
+                                                clicked => { root.change-term-font-size(-1); }
+                                            }
+                                        }
+                                        Text {
+                                            text: root.term-font-size + "px";
+                                            font-family: Theme.font-mono;
+                                            font-size: 12px;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                            width: 38px;
+                                            horizontal-alignment: center;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            FluxIconButton {
+                                                icon: @image-url("../icons/ui/plus.svg");
+                                                icon-size: 12px;
+                                                btn-size: 26px;
+                                                clicked => { root.change-term-font-size(1); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                for opt in root.font-options: Rectangle {
+                                    height: 30px;
+                                    border-radius: 6px;
+                                    background: root.term-font-id == opt.id ? Theme.bg-active : Theme.bg-input;
+                                    border-width: 1px;
+                                    border-color: root.term-font-id == opt.id ? Theme.accent : Theme.border;
+                                    fo-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.set-term-font(opt.id); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: opt.label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12px;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.term-font-id == opt.id: VerticalLayout {
+                                            alignment: center;
+                                            FluxIcon {
+                                                source: @image-url("../icons/ui/check.svg");
+                                                icon-size: 12px;
+                                                tint: Theme.accent;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Color scheme
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: L.settings-terminal-scheme;
+                                    font-family: Theme.font-ui;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: L.settings-terminal-scheme-desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 11.5px;
+                                    color: Theme.text-secondary;
+                                }
+                                for opt in root.scheme-options: Rectangle {
+                                    height: 30px;
+                                    border-radius: 6px;
+                                    background: root.term-scheme-id == opt.id ? Theme.bg-active : Theme.bg-input;
+                                    border-width: 1px;
+                                    border-color: root.term-scheme-id == opt.id ? Theme.accent : Theme.border;
+                                    sc-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.set-term-scheme(opt.id); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: opt.label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12px;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.term-scheme-id == opt.id: VerticalLayout {
+                                            alignment: center;
+                                            FluxIcon {
+                                                source: @image-url("../icons/ui/check.svg");
+                                                icon-size: 12px;
+                                                tint: Theme.accent;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Cursor & behavior
+                            VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: L.settings-terminal-cursor;
+                                    font-family: Theme.font-ui;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: L.settings-terminal-cursor-desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 11.5px;
+                                    color: Theme.text-secondary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    for cs in [
+                                        { id: "bar", label: L.settings-terminal-cursor-bar },
+                                        { id: "block", label: L.settings-terminal-cursor-block },
+                                        { id: "underline", label: L.settings-terminal-cursor-underline },
+                                    ]: Rectangle {
+                                        height: 32px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 6px;
+                                        background: root.term-cursor-style == cs.id ? Theme.bg-active : Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: root.term-cursor-style == cs.id ? Theme.accent : Theme.border;
+                                        cs-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.set-term-cursor-style(cs.id); }
+                                        }
+                                        Text {
+                                            text: cs.label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12px;
+                                            color: Theme.text-primary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                FluxCheckbox {
+                                    checked: root.term-cursor-blink;
+                                    label: L.settings-terminal-cursor-blink;
+                                    toggled(v) => { root.set-term-cursor-blink(v); }
+                                }
+                                FluxCheckbox {
+                                    checked: root.term-completion;
+                                    label: L.settings-terminal-completion;
+                                    toggled(v) => { root.set-term-completion(v); }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Local terminal mode
+                            VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: L.settings-terminal-local;
+                                    font-family: Theme.font-ui;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                }
+                                Text {
+                                    text: L.settings-terminal-local-desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 11.5px;
+                                    color: Theme.text-secondary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    for lm in [
+                                        { id: "follow", label: L.settings-terminal-local-follow },
+                                        { id: "native", label: L.settings-terminal-local-native },
+                                    ]: Rectangle {
+                                        height: 32px;
+                                        horizontal-stretch: 1;
+                                        border-radius: 6px;
+                                        background: root.term-local-mode == lm.id ? Theme.bg-active : Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: root.term-local-mode == lm.id ? Theme.accent : Theme.border;
+                                        lm-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.set-term-local-mode(lm.id); }
+                                        }
+                                        Text {
+                                            text: lm.label;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12px;
+                                            color: Theme.text-primary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                if root.term-local-mode == "native": Text {
+                                    text: L.settings-terminal-local-native-hint;
+                                    font-family: Theme.font-ui;
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    // Tab 2: AI Providers
+                    if root.active-tab == 2: HorizontalLayout {
+                        width: parent.width;
+                        height: parent.height;
+
+                        // Provider list (left column)
+                        Rectangle {
+                            width: 196px;
+                            background: Theme.bg-chrome;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+
+                                FluxInput {
+                                    text <=> root.ai-provider-search;
+                                    placeholder: L.ai-settings-search-providers;
+                                    has-leading-icon: true;
+                                    leading-icon: @image-url("../icons/ui/search.svg");
+                                    box-height: 30px;
+                                    font-size: 11.5px;
+                                    edited(v) => { root.ai-search-changed(v); }
+                                }
+
+                                if root.ai-providers.length == 0: Text {
+                                    text: L.ai-settings-no-providers;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: center;
+                                }
+
+                                if root.ai-providers.length > 0: Flickable {
+                                    vertical-stretch: 1;
+                                    content-height: root.ai-providers.length * 34px;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        for p in root.ai-providers: Rectangle {
+                                            height: 32px;
+                                            border-radius: 6px;
+                                            background: p.is-selected
+                                                ? Theme.bg-active
+                                                : (pv-ta.has-hover ? Theme.bg-hover : transparent);
+                                            pv-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.ai-select-provider(p.id); }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 7px;
+                                                padding-right: 7px;
+                                                spacing: 7px;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    Rectangle {
+                                                        width: 24px;
+                                                        height: 20px;
+                                                        border-radius: 4px;
+                                                        background: Theme.bg-input;
+                                                        Text {
+                                                            text: p.short;
+                                                            font-family: Theme.font-mono;
+                                                            font-size: 9.5px;
+                                                            font-weight: 600;
+                                                            color: Theme.text-secondary;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                }
+                                                Text {
+                                                    horizontal-stretch: 1;
+                                                    text: p.name;
+                                                    font-family: Theme.font-ui;
+                                                    font-size: 12px;
+                                                    color: p.is-selected ? Theme.active-fg : Theme.text-primary;
+                                                    vertical-alignment: center;
+                                                    overflow: elide;
+                                                }
+                                                if p.is-active || p.configured: VerticalLayout {
+                                                    alignment: center;
+                                                    Rectangle {
+                                                        width: 6px;
+                                                        height: 6px;
+                                                        border-radius: 3px;
+                                                        background: p.is-active ? Theme.accent : Theme.success;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                x: parent.width - 1px;
+                                width: 1px;
+                                height: parent.height;
+                                background: Theme.border;
+                            }
+                        }
+
+                        // Provider configuration form
+                        Flickable {
+                            horizontal-stretch: 1;
+                            content-width: self.width;
+                            VerticalLayout {
+                                width: parent.width;
+                                padding: 18px;
+                                spacing: 12px;
+                                alignment: start;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.ai-selected-name;
+                                        font-family: Theme.font-ui;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                    if root.ai-selected-category == "local" || root.ai-selected-category == "custom": Rectangle {
+                                        height: 20px;
+                                        border-radius: 5px;
+                                        background: Theme.bg-input;
+                                        HorizontalLayout {
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            Text {
+                                                text: root.ai-selected-category == "local"
+                                                    ? L.ai-settings-local-tag
+                                                    : L.ai-settings-compat-tag;
+                                                font-family: Theme.font-ui;
+                                                font-size: 10.5px;
+                                                color: Theme.text-secondary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    if root.ai-selected-is-active: Rectangle {
+                                        height: 20px;
+                                        border-radius: 5px;
+                                        background: Theme.accent-dim;
+                                        HorizontalLayout {
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            Text {
+                                                text: L.ai-settings-active;
+                                                font-family: Theme.font-ui;
+                                                font-size: 10.5px;
+                                                color: Theme.accent;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.ai-error != "": FluxBanner {
+                                    text: root.ai-error;
+                                    kind: "error";
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: L.ai-settings-base-url;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12px;
+                                            color: Theme.text-secondary;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.ai-selected-id != "custom": FluxButton {
+                                            label: L.ai-settings-reset-url;
+                                            variant: "ghost";
+                                            btn-height: 22px;
+                                            h-padding: 6px;
+                                            font-size: 11px;
+                                            clicked => { root.ai-reset-url(); }
+                                        }
+                                    }
+                                    FluxInput {
+                                        text <=> root.ai-base-url;
+                                        placeholder: L.ai-settings-base-url-placeholder;
+                                        monospace: true;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: L.ai-settings-api-key;
+                                            font-family: Theme.font-ui;
+                                            font-size: 12px;
+                                            color: Theme.text-secondary;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.ai-selected-has-key: FluxButton {
+                                            label: L.ai-settings-clear-key;
+                                            variant: "ghost";
+                                            btn-height: 22px;
+                                            h-padding: 6px;
+                                            font-size: 11px;
+                                            clicked => { root.ai-clear-key(); }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        FluxInput {
+                                            horizontal-stretch: 1;
+                                            text <=> root.ai-api-key;
+                                            password: !root.ai-show-key;
+                                            placeholder: root.ai-selected-has-key ? "••••••••" : "";
+                                            monospace: true;
+                                        }
+                                        FluxIconButton {
+                                            icon: root.ai-show-key
+                                                ? @image-url("../icons/ui/eye-off.svg")
+                                                : @image-url("../icons/ui/eye.svg");
+                                            icon-size: 14px;
+                                            btn-size: 34px;
+                                            clicked => { root.ai-show-key = !root.ai-show-key; }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: L.ai-settings-model;
+                                        font-family: Theme.font-ui;
+                                        font-size: 12px;
+                                        color: Theme.text-secondary;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        FluxInput {
+                                            horizontal-stretch: 1;
+                                            text <=> root.ai-model;
+                                            placeholder: L.ai-settings-model-placeholder;
+                                            monospace: true;
+                                        }
+                                        FluxButton {
+                                            label: root.ai-fetching ? L.ai-settings-fetching : L.ai-settings-fetch;
+                                            variant: "secondary";
+                                            enabled: !root.ai-fetching && root.ai-base-url != "";
+                                            btn-height: 34px;
+                                            clicked => { root.ai-fetch-models(); }
+                                        }
+                                    }
+                                }
+
+                                if root.ai-preset-models.length > 0: VerticalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: L.ai-settings-preset-models;
+                                        font-family: Theme.font-ui;
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                    }
+                                    for m in root.ai-preset-models: Rectangle {
+                                        height: 25px;
+                                        border-radius: 4px;
+                                        background: root.ai-model == m ? Theme.bg-active : Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: root.ai-model == m ? Theme.border-strong : Theme.border;
+                                        pm-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.ai-model = m; }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            Text {
+                                                text: m;
+                                                font-family: Theme.font-mono;
+                                                font-size: 11px;
+                                                color: Theme.text-primary;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.ai-fetched-models.length > 0: VerticalLayout {
+                                    spacing: 4px;
+                                    FluxInput {
+                                        text <=> root.ai-model-filter;
+                                        placeholder: L.ai-settings-filter-models;
+                                        box-height: 28px;
+                                        font-size: 11.5px;
+                                    }
+                                    Rectangle {
+                                        height: 110px;
+                                        border-radius: 6px;
+                                        background: Theme.bg-root;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        clip: true;
+                                        Flickable {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            content-height: root.ai-fetched-models.length * 26px;
+                                            VerticalLayout {
+                                                for fm in root.ai-fetched-models: Rectangle {
+                                                    height: 26px;
+                                                    background: root.ai-model == fm ? Theme.bg-active : (fm-ta.has-hover ? Theme.bg-hover : transparent);
+                                                    fm-ta := TouchArea {
+                                                        mouse-cursor: pointer;
+                                                        clicked => { root.ai-model = fm; }
+                                                    }
+                                                    HorizontalLayout {
+                                                        padding-left: 8px;
+                                                        Text {
+                                                            text: fm;
+                                                            font-family: Theme.font-mono;
+                                                            font-size: 11px;
+                                                            color: Theme.text-primary;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    padding-top: 4px;
+                                    FluxButton {
+                                        label: L.ai-settings-save-only;
+                                        variant: "secondary";
+                                        enabled: !root.ai-saving && root.ai-base-url != "" && root.ai-model != "";
+                                        clicked => { root.ai-save-config(false); }
+                                    }
+                                    FluxButton {
+                                        label: L.ai-settings-save-and-use;
+                                        variant: "primary";
+                                        enabled: !root.ai-saving && root.ai-base-url != "" && root.ai-model != "";
+                                        clicked => { root.ai-save-config(true); }
+                                    }
+                                }
+
+                                if root.ai-saved-hint != "": Text {
+                                    text: root.ai-saved-hint;
+                                    font-family: Theme.font-ui;
+                                    font-size: 11.5px;
+                                    color: Theme.success;
+                                }
+
+                                Text {
+                                    text: L.ai-settings-security;
+                                    font-family: Theme.font-ui;
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    // Tab 3: Security & Known Hosts
+                    if root.active-tab == 3: Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: parent.width;
+                        VerticalLayout {
+                            width: parent.width;
+                            padding: 20px;
+                            spacing: 12px;
+                            alignment: start;
+
+                            Text {
+                                text: L.settings-security-desc;
+                                font-family: Theme.font-ui;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+
+                            if root.known-hosts.length == 0: Text {
+                                text: L.known-hosts-empty;
+                                font-family: Theme.font-ui;
+                                font-size: 12.5px;
+                                color: Theme.text-muted;
+                            }
+
+                            for kh in root.known-hosts: Rectangle {
+                                height: 52px;
+                                border-radius: 8px;
+                                background: Theme.bg-root;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                text: kh.host-port;
+                                                font-family: Theme.font-ui;
+                                                font-size: 12.5px;
+                                                font-weight: 600;
+                                                color: Theme.text-primary;
+                                            }
+                                            Text {
+                                                text: kh.key-type;
+                                                font-family: Theme.font-ui;
+                                                font-size: 11px;
+                                                color: Theme.text-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        Text {
+                                            text: kh.fingerprint;
+                                            font-family: Theme.font-mono;
+                                            font-size: 11px;
+                                            color: Theme.text-secondary;
+                                            overflow: elide;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluxIconButton {
+                                            icon: @image-url("../icons/ui/trash-2.svg");
+                                            icon-size: 13px;
+                                            btn-size: 28px;
+                                            danger-hover: true;
+                                            clicked => { root.remove-known-host(kh.host-port); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component BackupModal inherits Rectangle {
+    in property <string> mode: "export"; // "export" | "import"
+    in property <string> export-summary: "";
+    in property <string> error-text: "";
+    in property <bool> busy: false;
+    in-out property <bool> include-secrets: false;
+    in-out property <string> passphrase;
+    in-out property <string> confirm-passphrase;
+    in-out property <bool> show-passphrase: false;
+
+    // Import mode preview fields
+    in property <string> import-file-name: "";
+    in property <string> import-exported-at: "";
+    in property <bool> import-has-secrets: false;
+    in property <int> stat-servers: 0;
+    in property <int> stat-projects: 0;
+    in property <int> stat-commands: 0;
+    in property <int> stat-hosts: 0;
+    in property <int> stat-ai-providers: 0;
+    in-out property <bool> skip-secrets: false;
+    in-out property <bool> overwrite-settings: false;
+
+    callback close();
+    callback change-import-file();
+    callback submit();
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: 520px;
+        height: min(560px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.mode == "export" ? L.backup-export-title : L.backup-import-title;
+                close-clicked => { root.close(); }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-width: parent.width;
+
+                VerticalLayout {
+                    width: parent.width;
+                    padding: 18px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    if root.error-text != "": FluxBanner {
+                        text: root.error-text;
+                        kind: "error";
+                    }
+
+                    if root.mode == "export": VerticalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: L.backup-export-desc;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        if root.export-summary != "": FluxBanner {
+                            text: root.export-summary;
+                            kind: "info";
+                        }
+
+                        for opt in [
+                            { enc: false, title: L.backup-export-no-secrets, desc: L.backup-export-no-secrets-desc },
+                            { enc: true, title: L.backup-export-encrypted, desc: L.backup-export-encrypted-desc },
+                        ]: Rectangle {
+                            border-radius: 8px;
+                            background: root.include-secrets == opt.enc ? Theme.bg-active : Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: root.include-secrets == opt.enc ? Theme.accent : Theme.border;
+                            bk-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.include-secrets = opt.enc; }
+                            }
+                            HorizontalLayout {
+                                padding: 11px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    alignment: start;
+                                    padding-top: 2px;
+                                    Rectangle {
+                                        width: 14px;
+                                        height: 14px;
+                                        border-radius: 7px;
+                                        background: root.include-secrets == opt.enc ? Theme.accent : Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: root.include-secrets == opt.enc ? Theme.accent : Theme.border-strong;
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: opt.title;
+                                        font-family: Theme.font-ui;
+                                        font-size: 12.5px;
+                                        font-weight: 550;
+                                        color: Theme.text-primary;
+                                    }
+                                    Text {
+                                        text: opt.desc;
+                                        font-family: Theme.font-ui;
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.include-secrets: VerticalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: L.backup-export-passphrase;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    FluxInput {
+                                        horizontal-stretch: 1;
+                                        text <=> root.passphrase;
+                                        password: !root.show-passphrase;
+                                        placeholder: L.backup-export-passphrase-placeholder;
+                                    }
+                                    FluxIconButton {
+                                        icon: root.show-passphrase
+                                            ? @image-url("../icons/ui/eye-off.svg")
+                                            : @image-url("../icons/ui/eye.svg");
+                                        icon-size: 14px;
+                                        btn-size: 34px;
+                                        clicked => { root.show-passphrase = !root.show-passphrase; }
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: L.backup-export-passphrase-confirm;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                }
+                                FluxInput {
+                                    text <=> root.confirm-passphrase;
+                                    password: !root.show-passphrase;
+                                    placeholder: L.backup-export-passphrase-confirm-placeholder;
+                                    accepted => { root.submit(); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.mode == "import": VerticalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            border-radius: 8px;
+                            background: Theme.bg-elevated;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: L.backup-import-file-label + ": " + root.import-file-name;
+                                        font-family: Theme.font-mono;
+                                        font-size: 11.5px;
+                                        color: Theme.text-primary;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: root.import-exported-at;
+                                        font-family: Theme.font-ui;
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    FluxButton {
+                                        label: L.backup-import-change-file;
+                                        variant: "secondary";
+                                        btn-height: 26px;
+                                        font-size: 11px;
+                                        clicked => { root.change-import-file(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Stats row
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for stat in [
+                                { val: root.stat-servers, lbl: L.backup-import-stat-servers },
+                                { val: root.stat-projects, lbl: L.backup-import-stat-projects },
+                                { val: root.stat-commands, lbl: L.backup-import-stat-commands },
+                                { val: root.stat-hosts, lbl: L.backup-import-stat-hosts },
+                                { val: root.stat-ai-providers, lbl: L.backup-import-stat-ai-providers },
+                            ]: Rectangle {
+                                horizontal-stretch: 1;
+                                height: 48px;
+                                border-radius: 7px;
+                                background: Theme.bg-input;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: stat.val;
+                                        font-family: Theme.font-mono;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: stat.lbl;
+                                        font-family: Theme.font-ui;
+                                        font-size: 10px;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        FluxBanner {
+                            text: L.backup-import-append-notice;
+                            kind: "info";
+                        }
+
+                        if root.import-has-secrets: VerticalLayout {
+                            spacing: 6px;
+                            if !root.skip-secrets: VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: L.backup-import-passphrase;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                }
+                                FluxInput {
+                                    text <=> root.passphrase;
+                                    password: !root.show-passphrase;
+                                    placeholder: L.backup-import-passphrase-placeholder;
+                                    accepted => { root.submit(); }
+                                }
+                            }
+                            FluxCheckbox {
+                                checked <=> root.skip-secrets;
+                                label: L.backup-import-skip-secrets;
+                            }
+                        }
+
+                        FluxCheckbox {
+                            checked <=> root.overwrite-settings;
+                            label: L.backup-import-overwrite-settings;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 52px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-cancel;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.mode == "export"
+                                ? (root.busy ? L.backup-export-exporting : L.backup-export-action)
+                                : (root.busy ? L.backup-import-importing : L.backup-import-action);
+                            variant: "primary";
+                            enabled: !root.busy;
+                            clicked => { root.submit(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ConfirmModal inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <string> confirm-label;
+    in property <bool> danger: false;
+    in property <bool> busy: false;
+
+    callback cancel();
+    callback confirm();
+
+    ModalBackdrop { close-requested => { root.cancel(); } }
+
+    Rectangle {
+        width: 420px;
+        height: 184px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.title;
+                close-clicked => { root.cancel(); }
+            }
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 18px;
+                alignment: center;
+                Text {
+                    text: root.description;
+                    font-family: Theme.font-ui;
+                    font-size: 12.5px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+            Rectangle {
+                height: 50px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-cancel;
+                            variant: "secondary";
+                            clicked => { root.cancel(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.confirm-label;
+                            variant: root.danger ? "danger" : "primary";
+                            enabled: !root.busy;
+                            clicked => { root.confirm(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component TextPromptModal inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <string> field-label;
+    in property <string> confirm-label;
+    in property <string> error-text: "";
+    in-out property <string> value: "";
+
+    callback cancel();
+    callback submit(val: string);
+
+    public function focus-field() {
+        inp.focus-input();
+    }
+
+    ModalBackdrop { close-requested => { root.cancel(); } }
+
+    Rectangle {
+        width: 420px;
+        height: root.error-text != "" ? 248px : 210px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 32px;
+        drop-shadow-color: #00000088;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.title;
+                close-clicked => { root.cancel(); }
+            }
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 18px;
+                spacing: 8px;
+                Text {
+                    text: root.description;
+                    font-family: Theme.font-ui;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                if root.error-text != "": FluxBanner {
+                    text: root.error-text;
+                    kind: "error";
+                }
+                Text {
+                    text: root.field-label;
+                    font-family: Theme.font-ui;
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                }
+                inp := FluxInput {
+                    text <=> root.value;
+                    accepted => { root.submit(root.value); }
+                }
+            }
+            Rectangle {
+                height: 50px;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+                HorizontalLayout {
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.common-cancel;
+                            variant: "secondary";
+                            clicked => { root.cancel(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: root.confirm-label;
+                            variant: "primary";
+                            enabled: root.value != "";
+                            clicked => { root.submit(root.value); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ToastOverlay inherits Rectangle {
+    in property <string> message: "";
+    in property <bool> is-error: false;
+    callback dismiss();
+
+    width: min(540px, max(230px, txt.preferred-width + 54px));
+    height: max(36px, txt.preferred-height + 14px);
+    z: 90;
+    border-radius: 6px;
+    background: Theme.bg-elevated;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000066;
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 3px;
+        height: parent.height;
+        background: root.is-error ? Theme.danger : Theme.success;
+    }
+
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 8px;
+        spacing: 10px;
+        txt := Text {
+            horizontal-stretch: 1;
+            text: root.message;
+            font-family: Theme.font-ui;
+            font-size: 12px;
+            color: root.is-error ? Theme.danger-text : Theme.text-primary;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        VerticalLayout {
+            alignment: center;
+            FluxIconButton {
+                icon: @image-url("../icons/ui/x.svg");
+                icon-size: 12.5px;
+                btn-size: 22px;
+                clicked => { root.dismiss(); }
+            }
+        }
+    }
+}

@@ -1,0 +1,1083 @@
+import { AiPanel } from "ai_panel.slint";
+import { L } from "i18n.slint";
+import {
+    CommandLibraryModal,
+    CommandModal,
+    ConnectionModal,
+    PortForwardModal,
+    ProjectModal,
+    ServerLibraryModal,
+} from "modals_main.slint";
+import {
+    BackupModal,
+    ConfirmModal,
+    HostKeyModal,
+    KnownHostsModal,
+    QuickSearchModal,
+    SettingsModal,
+    TextPromptModal,
+    ToastOverlay,
+} from "modals_settings.slint";
+import { FileEditorModal, SftpPane } from "sftp.slint";
+import { Sidebar, TopBar } from "sidebar.slint";
+import { EmptyWorkspaceView, SessionBar, TerminalDock } from "terminal.slint";
+import { Theme } from "theme.slint";
+import {
+    SlintAiMessage,
+    SlintAiModelMenuItem,
+    SlintAiProviderPresetItem,
+    SlintAiTerminalEntry,
+    SlintCompletionItem,
+    SlintCustomCommandItem,
+    SlintKnownHostItem,
+    SlintPortForwardInfo,
+    SlintPortForwardRule,
+    SlintProjectItem,
+    SlintQuickSearchItem,
+    SlintSelectOption,
+    SlintServerItem,
+    SlintSessionTab,
+    SlintSftpEntry,
+    SlintSftpTreeNode,
+    SlintSshConfigHostItem,
+    SlintTerminalBlockRect,
+    SlintTerminalRow,
+    SlintTerminalTab,
+    SlintTransferItem,
+} from "types.slint";
+
+export { Theme, L }
+
+export component AppWindow inherits Window {
+    title: "FlintSSH";
+    icon: @image-url("../icons/icon.png");
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.bg-root;
+    default-font-family: Theme.font-ui;
+
+    // Layout state
+    in-out property <bool> sidebar-open: true;
+    in-out property <bool> ai-collapsed: false;
+    in-out property <length> ai-panel-width: 380px;
+    in-out property <bool> sftp-visible: false;
+    in-out property <length> sftp-pane-height: 280px;
+    in property <string> active-modal: ""; // "" | "server-library" | "connection" | "project" | "command-library" | "command" | "forward" | "host-key" | "known-hosts" | "quick-search" | "settings" | "backup"
+    in property <string> active-prompt-kind: ""; // "" | "confirm" | "text"
+
+    // Toast
+    in property <string> toast-message: "";
+    in property <bool> toast-is-error: false;
+
+    // Sidebar / Projects / Counts
+    in property <[SlintProjectItem]> projects;
+    in property <string> active-project-id: "";
+    in property <string> active-project-name: "";
+    in property <bool> has-active-project: false;
+    in property <int> server-count: 0;
+    in property <int> command-count: 0;
+    in property <bool> ai-configured: false;
+
+    // Sessions / Empty Project view
+    in property <[SlintServerItem]> project-servers;
+    in property <bool> connecting-all: false;
+    in property <[SlintSessionTab]> session-tabs;
+    in property <string> active-tab-id: "";
+    in property <bool> has-active-tab: false;
+    in property <bool> active-tab-disconnected: false;
+    in property <bool> active-tab-is-local: false;
+    in property <bool> active-tab-sftp-available: false;
+    in property <string> active-server-title: "";
+    in property <bool> reconnecting: false;
+
+    // Terminal dock & VT100 state
+    in property <[SlintTerminalTab]> terminal-tabs;
+    in property <string> active-terminal-id: "";
+    in property <bool> active-terminal-disconnected: false;
+    in property <string> term-font-family: "Consolas";
+    in property <int> term-font-size: 14;
+    in property <color> term-bg: #111214;
+    in property <color> term-fg: #e2e4e9;
+    in property <color> term-cursor-color: #5893d4;
+    in property <string> term-cursor-style: "bar";
+    in property <bool> cursor-visible: true;
+    in property <bool> cursor-blink-phase: true;
+    in property <int> cursor-row: 0;
+    in property <int> cursor-col: 0;
+    in property <int> scrollback-offset: 0;
+    in property <int> scrollback-len: 0;
+    in property <[SlintTerminalRow]> terminal-rows;
+    in property <[SlintTerminalBlockRect]> terminal-blocks;
+    in property <bool> has-terminal-selection: false;
+    in property <bool> copied-recently: false;
+    in property <bool> palette-open: false;
+    in property <bool> palette-user-selected: false;
+    in property <string> palette-prefix: "";
+    in property <string> palette-count-label: "";
+    in property <[SlintCompletionItem]> palette-items;
+
+    // AI Panel
+    in property <string> ai-empty-title: "";
+    in property <string> ai-model-label: "";
+    in property <string> ai-permission: "confirm";
+    in property <bool> ai-busy: false;
+    in property <bool> ai-switching-model: false;
+    in property <[SlintAiMessage]> ai-messages;
+    in property <[SlintAiTerminalEntry]> ai-terminal-entries;
+    in property <[SlintAiModelMenuItem]> ai-model-menu-items;
+    in-out property <string> ai-input-text;
+    in-out property <bool> ai-terminal-open: false;
+
+    // SFTP & Transfers
+    in property <bool> sftp-show-tree: true;
+    in property <bool> sftp-show-hidden: false;
+    in property <bool> sftp-loading: false;
+    in property <string> sftp-home-dir: "/";
+    in-out property <string> sftp-path-input: "/";
+    in property <string> sftp-error: "";
+    in property <[SlintSftpTreeNode]> sftp-tree-nodes;
+    in property <[SlintSftpEntry]> sftp-entries;
+    in property <[SlintTransferItem]> transfers;
+    in-out property <bool> transfers-expanded: true;
+    in property <string> transfer-summary: "";
+    in property <bool> has-finished-transfers: false;
+
+    // Built-in File Editor Modal
+    in property <string> editor-file-name: "";
+    in property <string> editor-file-path: "";
+    in property <string> editor-server-title: "";
+    in-out property <string> editor-content: "";
+    in property <bool> editor-loading: false;
+    in property <bool> editor-saving: false;
+    in property <bool> editor-dirty: false;
+    in property <bool> editor-lossy-decoded: false;
+    in property <string> editor-error: "";
+    in property <bool> editor-word-wrap: false;
+    in property <int> editor-font-size: 13;
+    in property <string> editor-line-ending: "lf";
+    in property <string> editor-stats-label: "";
+    in property <bool> editor-find-open: false;
+    in-out property <string> editor-find-query: "";
+    in property <string> editor-find-count-label: "";
+    in property <bool> editor-has-find-matches: false;
+
+    // Server Library & Connection Modal
+    in property <[SlintServerItem]> library-servers;
+    in-out property <string> library-search: "";
+    in property <string> library-total-badge: "";
+
+    in property <string> conn-mode: "create";
+    in property <string> conn-title: "";
+    in property <string> conn-error: "";
+    in property <bool> conn-busy: false;
+    in property <bool> conn-has-secret: false;
+    in property <bool> conn-has-ai-secret: false;
+    in property <[SlintSshConfigHostItem]> conn-ssh-hosts;
+    in property <string> conn-ssh-warning: "";
+    in property <bool> conn-ssh-match-ignored: false;
+    in-out property <string> conn-name;
+    in-out property <string> conn-host;
+    in-out property <string> conn-port: "22";
+    in-out property <string> conn-username;
+    in-out property <string> conn-auth-type: "password";
+    in-out property <string> conn-private-key-path;
+    in-out property <string> conn-secret;
+    in-out property <bool> conn-save-secret: true;
+    in-out property <bool> conn-ai-share: true;
+    in-out property <string> conn-ai-username;
+    in-out property <string> conn-ai-secret;
+    in property <[SlintPortForwardRule]> conn-port-forwards;
+
+    // Project Modal
+    in property <string> proj-modal-title: "";
+    in property <string> proj-modal-error: "";
+    in property <bool> proj-modal-saving: false;
+    in-out property <string> proj-modal-name;
+    in property <[SlintServerItem]> proj-modal-servers;
+
+    // Command Library & Command Modal
+    in property <[SlintCustomCommandItem]> cmd-library-items;
+    in-out property <string> cmd-library-search: "";
+    in property <string> cmd-library-badge: "";
+    in property <string> cmd-modal-title: "";
+    in property <string> cmd-modal-error: "";
+    in property <bool> cmd-modal-saving: false;
+    in-out property <string> cmd-modal-alias;
+    in-out property <string> cmd-modal-command;
+    in-out property <string> cmd-modal-scope: "global";
+    in property <[SlintServerItem]> cmd-modal-servers;
+
+    // Port Forward Modal
+    in property <string> fwd-modal-server-label: "";
+    in property <string> fwd-modal-error: "";
+    in property <bool> fwd-modal-busy: false;
+    in-out property <string> fwd-modal-kind: "local";
+    in-out property <string> fwd-modal-bind-host: "127.0.0.1";
+    in-out property <string> fwd-modal-bind-port: "8080";
+    in-out property <string> fwd-modal-target-host: "127.0.0.1";
+    in-out property <string> fwd-modal-target-port: "80";
+    in property <[SlintPortForwardRule]> fwd-modal-saved;
+    in property <[SlintPortForwardInfo]> fwd-modal-active;
+
+    // HostKey & KnownHosts Modals
+    in property <bool> hk-changed-warning: false;
+    in property <string> hk-title: "";
+    in property <string> hk-description: "";
+    in property <string> hk-new-alg-warning: "";
+    in property <string> hk-key-type: "";
+    in property <string> hk-expected-fp: "";
+    in property <string> hk-current-fp: "";
+    in property <string> hk-current-label: "";
+    in property <string> hk-trust-label: "";
+    in property <bool> hk-busy: false;
+    in property <[SlintKnownHostItem]> known-hosts;
+
+    // Quick Search Modal
+    in-out property <string> qs-query: "";
+    in property <[SlintQuickSearchItem]> qs-items;
+
+    // Settings Modal
+    in-out property <int> settings-tab: 0;
+    in property <string> settings-theme: "dark";
+    in property <string> settings-locale: "auto";
+    in-out property <bool> settings-preview-local: false;
+    in property <color> settings-preview-bg: #070708;
+    in property <color> settings-preview-fg: #ffffff;
+    in property <color> settings-preview-cursor-color: #2f71e3;
+    in property <color> settings-preview-accent-green: #5fd196;
+    in property <color> settings-preview-accent-blue: #669df6;
+    in property <string> settings-preview-font-family: "Consolas";
+    in property <int> settings-preview-font-size: 14;
+    in property <string> settings-preview-cursor-style: "bar";
+    in property <string> settings-term-font-id: "jetbrains";
+    in property <int> settings-term-font-size: 14;
+    in property <string> settings-term-scheme-id: "follow";
+    in property <string> settings-term-cursor-style: "bar";
+    in property <bool> settings-term-cursor-blink: true;
+    in property <bool> settings-term-completion: true;
+    in property <string> settings-term-local-mode: "follow";
+    in property <[SlintSelectOption]> settings-font-options;
+    in property <[SlintSelectOption]> settings-scheme-options;
+
+    in-out property <string> ai-set-search: "";
+    in property <[SlintAiProviderPresetItem]> ai-set-providers;
+    in property <string> ai-set-selected-id: "deepseek";
+    in property <string> ai-set-selected-name: "DeepSeek";
+    in property <string> ai-set-selected-category: "cloud";
+    in property <bool> ai-set-selected-is-active: false;
+    in property <bool> ai-set-selected-has-key: false;
+    in-out property <string> ai-set-base-url;
+    in-out property <string> ai-set-api-key;
+    in-out property <bool> ai-set-show-key: false;
+    in-out property <string> ai-set-model;
+    in-out property <string> ai-set-model-filter: "";
+    in property <[string]> ai-set-preset-models;
+    in property <[string]> ai-set-fetched-models;
+    in property <bool> ai-set-fetching: false;
+    in property <bool> ai-set-saving: false;
+    in property <string> ai-set-error: "";
+    in property <string> ai-set-saved-hint: "";
+
+    // Backup Modal
+    in property <string> backup-mode: "export";
+    in property <string> backup-export-summary: "";
+    in property <string> backup-error: "";
+    in property <bool> backup-busy: false;
+    in-out property <bool> backup-include-secrets: false;
+    in-out property <string> backup-passphrase;
+    in-out property <string> backup-confirm-passphrase;
+    in-out property <bool> backup-show-passphrase: false;
+    in property <string> backup-import-file-name: "";
+    in property <string> backup-import-exported-at: "";
+    in property <bool> backup-import-has-secrets: false;
+    in property <int> backup-stat-servers: 0;
+    in property <int> backup-stat-projects: 0;
+    in property <int> backup-stat-commands: 0;
+    in property <int> backup-stat-hosts: 0;
+    in property <int> backup-stat-ai-providers: 0;
+    in-out property <bool> backup-skip-secrets: false;
+    in-out property <bool> backup-overwrite-settings: false;
+
+    // Confirm & Text Prompt Overlays
+    in property <string> confirm-title: "";
+    in property <string> confirm-description: "";
+    in property <string> confirm-label: "";
+    in property <bool> confirm-danger: false;
+    in property <bool> confirm-busy: false;
+
+    in property <string> text-prompt-title: "";
+    in property <string> text-prompt-description: "";
+    in property <string> text-prompt-field-label: "";
+    in property <string> text-prompt-confirm-label: "";
+    in property <string> text-prompt-error: "";
+    in-out property <string> text-prompt-value: "";
+
+    // All Window Callbacks
+    callback toggle-sidebar();
+    callback open-quick-search();
+    callback open-settings(tab: int);
+    callback open-server-library();
+    callback open-command-library();
+    callback new-project();
+    callback select-project(id: string);
+    callback edit-project(id: string);
+    callback delete-project(id: string);
+    callback new-chat(project-id: string);
+    callback select-chat(project-id: string, chat-id: string);
+    callback delete-chat(project-id: string, chat-id: string);
+
+    callback open-quick-connect();
+    callback open-new-profile();
+    callback connect-profile(id: string);
+    callback connect-all-project();
+    callback select-session-tab(tab-id: string);
+    callback close-session-tab(tab-id: string);
+    callback reconnect-active();
+    callback open-forwards();
+    callback toggle-sftp();
+
+    callback toggle-ai-collapsed();
+    callback ai-send-message(text: string);
+    callback ai-stop();
+    callback ai-decide-tool(call-id: string, decision: string);
+    callback ai-set-tool-target(msg-id: string, call-id: string, session-id: string);
+    callback ai-clear-terminal();
+    callback ai-set-permission(perm: string);
+    callback ai-switch-model(provider-id: string, model: string);
+    callback copy-text(text: string);
+    callback open-link(url: string);
+
+    callback select-terminal-tab(terminal-id: string);
+    callback new-terminal-tab();
+    callback close-terminal-tab(terminal-id: string);
+    callback rename-terminal-tab(terminal-id: string, title: string);
+    callback change-terminal-font-size(delta: int);
+    callback clear-terminal();
+    callback terminal-viewport-resized(cols: int, rows: int);
+    callback terminal-key-input(text: string, ctrl: bool, alt: bool, shift: bool);
+    callback terminal-paste();
+    callback terminal-copy-selection();
+    callback terminal-send-selection-to-ai();
+    callback terminal-copy-block(block-id: int);
+    callback terminal-send-block-to-ai(block-id: int);
+    callback terminal-scroll-wheel(lines: int);
+    callback terminal-scroll-to-bottom();
+    callback terminal-selection-start(row: int, col: int);
+    callback terminal-selection-update(row: int, col: int);
+    callback terminal-selection-end();
+    callback terminal-palette-move(delta: int);
+    callback terminal-palette-accept(index: int);
+    callback terminal-palette-dismiss();
+
+    callback sftp-navigate(path: string);
+    callback sftp-go-up();
+    callback sftp-go-home();
+    callback sftp-refresh();
+    callback sftp-upload();
+    callback sftp-mkdir();
+    callback sftp-create-file();
+    callback sftp-toggle-tree();
+    callback sftp-toggle-hidden();
+    callback sftp-refresh-tree();
+    callback sftp-toggle-tree-node(path: string);
+    callback sftp-select-tree-node(path: string);
+    callback sftp-cd-in-terminal(path: string);
+    callback sftp-entry-double-clicked(entry: SlintSftpEntry);
+    callback sftp-edit(entry: SlintSftpEntry);
+    callback sftp-download(entry: SlintSftpEntry);
+    callback sftp-rename(entry: SlintSftpEntry);
+    callback sftp-delete(entry: SlintSftpEntry);
+    callback sftp-cancel-transfer(transfer-id: string);
+    callback sftp-clear-finished();
+
+    callback editor-save();
+    callback editor-reload();
+    callback editor-content-edited(text: string);
+    callback editor-toggle-word-wrap();
+    callback editor-toggle-line-ending();
+    callback editor-change-font-size(delta: int);
+    callback editor-toggle-find();
+    callback editor-close-find();
+    callback editor-find-query-changed(query: string);
+    callback editor-find-next();
+    callback editor-find-prev();
+
+    callback close-modal();
+    callback lib-search-changed(q: string);
+    callback lib-edit-server(id: string);
+    callback lib-delete-server(id: string);
+    callback lib-open-known-hosts();
+    callback lib-open-export();
+    callback lib-open-import();
+
+    callback conn-apply-ssh-config(alias: string);
+    callback conn-browse-key();
+    callback conn-add-forward(kind: string, bind-host: string, bind-port: string, target-host: string, target-port: string);
+    callback conn-update-forward(id: string, kind: string, bind-host: string, bind-port: string, target-host: string, target-port: string);
+    callback conn-delete-forward(id: string);
+    callback conn-submit(also-connect: bool);
+
+    callback proj-toggle-server(id: string);
+    callback proj-select-all();
+    callback proj-clear-all();
+    callback proj-save();
+
+    callback cmd-lib-search-changed(q: string);
+    callback cmd-new();
+    callback cmd-edit(id: string);
+    callback cmd-delete(id: string);
+    callback cmd-toggle-server(id: string);
+    callback cmd-save();
+
+    callback fwd-start();
+    callback fwd-start-saved(rule: SlintPortForwardRule);
+    callback fwd-stop(id: string);
+
+    callback hk-trust();
+    callback known-host-remove(host-port: string);
+
+    callback qs-query-changed(q: string);
+    callback qs-move-selection(delta: int);
+    callback qs-accept();
+    callback qs-select-item(idx: int);
+
+    callback settings-set-theme(theme: string);
+    callback settings-set-locale(locale: string);
+    callback settings-toggle-preview-local(local: bool);
+    callback settings-set-term-font(id: string);
+    callback settings-change-term-font-size(delta: int);
+    callback settings-set-term-scheme(id: string);
+    callback settings-set-term-cursor-style(style: string);
+    callback settings-set-term-cursor-blink(blink: bool);
+    callback settings-set-term-completion(enabled: bool);
+    callback settings-set-term-local-mode(mode: string);
+    callback ai-set-search-changed(q: string);
+    callback ai-set-select-provider(id: string);
+    callback ai-set-reset-url();
+    callback ai-set-clear-key();
+    callback ai-set-fetch-models();
+    callback ai-set-save(activate: bool);
+
+    callback backup-change-import-file();
+    callback backup-submit();
+
+    callback confirm-cancel();
+    callback confirm-ok();
+    callback text-prompt-cancel();
+    callback text-prompt-submit(val: string);
+    callback dismiss-toast();
+
+    public function focus-terminal-view() {
+        dock.focus-terminal();
+    }
+
+    public function focus-quick-search() {
+        qs-modal.focus-search();
+    }
+
+    public function focus-text-prompt() {
+        prompt-modal.focus-field();
+    }
+
+    public function focus-file-editor() {
+        editor-modal.focus-editor();
+    }
+
+    public function focus-editor-find() {
+        editor-modal.focus-find();
+    }
+
+    public function select-editor-range(start: int, end: int) {
+        editor-modal.select-range(start, end);
+    }
+
+    public function reset-editor-scroll() {
+        editor-modal.scroll-to-top();
+    }
+
+    forward-focus: root-keys;
+
+    root-keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        KeyBinding {
+            keys: @keys(Control + B);
+            activated => { root.toggle-sidebar(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + N);
+            activated => { root.open-quick-connect(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + E);
+            activated => { root.toggle-sftp(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + J);
+            activated => { root.toggle-ai-collapsed(); }
+        }
+        KeyBinding {
+            keys: @keys(Control + K);
+            activated => { root.open-quick-search(); }
+        }
+        KeyBinding {
+            keys: @keys(Escape);
+            activated => {
+                if (root.active-prompt-kind == "confirm") {
+                    root.confirm-cancel();
+                } else if (root.active-prompt-kind == "text") {
+                    root.text-prompt-cancel();
+                } else if (root.active-modal != "") {
+                    root.close-modal();
+                }
+            }
+        }
+
+        VerticalLayout {
+            TopBar {
+                sidebar-open: root.sidebar-open;
+                ai-configured: root.ai-configured;
+                toggle-sidebar => { root.toggle-sidebar(); }
+                open-search => { root.open-quick-search(); }
+                open-settings => { root.open-settings(0); }
+                open-ai-settings => { root.open-settings(2); }
+                toggle-theme => {
+                    root.settings-set-theme(Theme.is-dark ? "light" : "dark");
+                }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                if root.sidebar-open: Sidebar {
+                    projects: root.projects;
+                    active-project-id: root.active-project-id;
+                    server-count: root.server-count;
+                    command-count: root.command-count;
+                    ai-configured: root.ai-configured;
+                    open-server-library => { root.open-server-library(); }
+                    open-command-library => { root.open-command-library(); }
+                    new-project => { root.new-project(); }
+                    select-project(id) => { root.select-project(id); }
+                    edit-project(id) => { root.edit-project(id); }
+                    delete-project(id) => { root.delete-project(id); }
+                    new-chat(pid) => { root.new-chat(pid); }
+                    select-chat(pid, cid) => { root.select-chat(pid, cid); }
+                    delete-chat(pid, cid) => { root.delete-chat(pid, cid); }
+                    open-settings => { root.open-settings(0); }
+                }
+
+                // Left AI Panel (when a project is active)
+                if root.has-active-project: AiPanel {
+                    collapsed: root.ai-collapsed;
+                    panel-width: root.ai-panel-width;
+                    project-name: root.active-project-name;
+                    empty-title: root.ai-empty-title;
+                    project-profiles: root.project-servers;
+                    connected-servers: root.session-tabs;
+                    active-server-title: root.active-server-title;
+                    active-server-is-local: root.active-tab-is-local;
+                    has-active-server: root.has-active-tab;
+                    ai-configured: root.ai-configured;
+                    model-label: root.ai-model-label;
+                    permission: root.ai-permission;
+                    busy: root.ai-busy;
+                    switching-model: root.ai-switching-model;
+                    messages: root.ai-messages;
+                    ai-terminal-entries: root.ai-terminal-entries;
+                    model-menu-items: root.ai-model-menu-items;
+                    input-text <=> root.ai-input-text;
+                    ai-terminal-open <=> root.ai-terminal-open;
+                    toggle-collapsed => { root.toggle-ai-collapsed(); }
+                    open-settings => { root.open-settings(2); }
+                    new-chat => { root.new-chat(root.active-project-id); }
+                    manage-servers => { root.edit-project(root.active-project-id); }
+                    select-server-tab(tid) => { root.select-session-tab(tid); }
+                    connect-profile(pid) => { root.connect-profile(pid); }
+                    send-message(txt) => { root.ai-send-message(txt); }
+                    stop-generation => { root.ai-stop(); }
+                    decide-tool(cid, dec) => { root.ai-decide-tool(cid, dec); }
+                    set-tool-target(mid, cid, sid) => { root.ai-set-tool-target(mid, cid, sid); }
+                    clear-ai-terminal => { root.ai-clear-terminal(); }
+                    set-permission(p) => { root.ai-set-permission(p); }
+                    switch-model(pid, m) => { root.ai-switch-model(pid, m); }
+                    copy-text(txt) => { root.copy-text(txt); }
+                    link-clicked(u) => { root.open-link(u); }
+                }
+
+                // Vertical resizer between AI panel and center workspace
+                if root.has-active-project && !root.ai-collapsed: Rectangle {
+                    width: 3px;
+                    background: ai-split.pressed || ai-split.has-hover ? Theme.border-strong : transparent;
+                    animate background { duration: 90ms; }
+                    ai-split := TouchArea {
+                        property <length> start-w: 380px;
+                        property <length> start-x: 0px;
+                        mouse-cursor: ew-resize;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down) {
+                                self.start-w = root.ai-panel-width;
+                                self.start-x = self.mouse-x;
+                            }
+                        }
+                        moved => {
+                            if (self.pressed) {
+                                root.ai-panel-width = clamp(
+                                    self.start-w + (self.mouse-x - self.start-x),
+                                    280px,
+                                    min(640px, root.width * 0.55),
+                                );
+                            }
+                        }
+                    }
+                }
+
+                // Center Workspace (SessionBar + TerminalDock / Empty + SFTP Pane)
+                VerticalLayout {
+                    horizontal-stretch: 1;
+
+                    SessionBar {
+                        tabs: root.session-tabs;
+                        active-tab-id: root.active-tab-id;
+                        active-disconnected: root.active-tab-disconnected;
+                        active-is-local: root.active-tab-is-local;
+                        active-sftp-available: root.active-tab-sftp-available;
+                        has-active-tab: root.has-active-tab;
+                        reconnecting: root.reconnecting;
+                        files-collapsed: !root.sftp-visible;
+                        select-tab(tid) => { root.select-session-tab(tid); }
+                        close-tab(tid) => { root.close-session-tab(tid); }
+                        new-connection => { root.open-server-library(); }
+                        reconnect => { root.reconnect-active(); }
+                        open-forwards => { root.open-forwards(); }
+                        toggle-files => { root.toggle-sftp(); }
+                    }
+
+                    if !root.has-active-tab: EmptyWorkspaceView {
+                        vertical-stretch: 1;
+                        has-project: root.has-active-project;
+                        project-servers: root.project-servers;
+                        connecting-all: root.connecting-all;
+                        new-project => { root.new-project(); }
+                        quick-connect => { root.open-quick-connect(); }
+                        new-profile => { root.open-new-profile(); }
+                        open-server-library => { root.open-server-library(); }
+                        manage-project-servers => { root.edit-project(root.active-project-id); }
+                        connect-server(pid) => { root.connect-profile(pid); }
+                        connect-all => { root.connect-all-project(); }
+                    }
+
+                    dock := TerminalDock {
+                        visible: root.has-active-tab;
+                        vertical-stretch: root.has-active-tab ? 1 : 0;
+                        min-height: 0px;
+                        max-height: root.has-active-tab ? 10000px : 0px;
+                        terminals: root.terminal-tabs;
+                        active-terminal-id: root.active-terminal-id;
+                        disconnected: root.active-terminal-disconnected;
+                        reconnecting: root.reconnecting;
+                        term-font-family: root.term-font-family;
+                        term-font-size: root.term-font-size;
+                        term-bg: root.term-bg;
+                        term-fg: root.term-fg;
+                        term-cursor-color: root.term-cursor-color;
+                        term-cursor-style: root.term-cursor-style;
+                        cursor-visible: root.cursor-visible;
+                        cursor-blink-phase: root.cursor-blink-phase;
+                        cursor-row: root.cursor-row;
+                        cursor-col: root.cursor-col;
+                        scrollback-offset: root.scrollback-offset;
+                        scrollback-len: root.scrollback-len;
+                        rows: root.terminal-rows;
+                        blocks: root.terminal-blocks;
+                        has-selection: root.has-terminal-selection;
+                        copied-recently: root.copied-recently;
+                        palette-open: root.palette-open;
+                        palette-user-selected: root.palette-user-selected;
+                        palette-prefix: root.palette-prefix;
+                        palette-count-label: root.palette-count-label;
+                        palette-items: root.palette-items;
+
+                        select-terminal(tid) => { root.select-terminal-tab(tid); }
+                        new-terminal => { root.new-terminal-tab(); }
+                        close-terminal(tid) => { root.close-terminal-tab(tid); }
+                        rename-terminal(tid, t) => { root.rename-terminal-tab(tid, t); }
+                        change-font-size(d) => { root.change-terminal-font-size(d); }
+                        clear-terminal => { root.clear-terminal(); }
+                        reconnect => { root.reconnect-active(); }
+                        viewport-resized(c, r) => { root.terminal-viewport-resized(c, r); }
+                        key-input(t, c, a, s) => { root.terminal-key-input(t, c, a, s); }
+                        paste-requested => { root.terminal-paste(); }
+                        copy-selection => { root.terminal-copy-selection(); }
+                        send-selection-to-ai => { root.terminal-send-selection-to-ai(); }
+                        copy-block(bid) => { root.terminal-copy-block(bid); }
+                        send-block-to-ai(bid) => { root.terminal-send-block-to-ai(bid); }
+                        scroll-wheel(l) => { root.terminal-scroll-wheel(l); }
+                        scroll-to-bottom => { root.terminal-scroll-to-bottom(); }
+                        selection-start(r, c) => { root.terminal-selection-start(r, c); }
+                        selection-update(r, c) => { root.terminal-selection-update(r, c); }
+                        selection-end => { root.terminal-selection-end(); }
+                        palette-move(d) => { root.terminal-palette-move(d); }
+                        palette-accept(idx) => { root.terminal-palette-accept(idx); }
+                        palette-dismiss => { root.terminal-palette-dismiss(); }
+                    }
+
+                    // Horizontal resizer between Terminal and SFTP
+                    if root.has-active-tab && root.sftp-visible: Rectangle {
+                        height: 3px;
+                        background: sftp-split.pressed || sftp-split.has-hover ? Theme.border-strong : Theme.border;
+                        animate background { duration: 90ms; }
+                        sftp-split := TouchArea {
+                            property <length> start-h: 280px;
+                            property <length> start-y: 0px;
+                            mouse-cursor: ns-resize;
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down) {
+                                    self.start-h = root.sftp-pane-height;
+                                    self.start-y = self.mouse-y;
+                                }
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    root.sftp-pane-height = clamp(
+                                        self.start-h - (self.mouse-y - self.start-y),
+                                        160px,
+                                        min(520px, root.height * 0.65),
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    if root.has-active-tab && root.sftp-visible: SftpPane {
+                        pane-height: root.sftp-pane-height;
+                        show-tree: root.sftp-show-tree;
+                        show-hidden: root.sftp-show-hidden;
+                        loading: root.sftp-loading;
+                        home-dir: root.sftp-home-dir;
+                        path-input <=> root.sftp-path-input;
+                        error-text: root.sftp-error;
+                        tree-nodes: root.sftp-tree-nodes;
+                        entries: root.sftp-entries;
+                        transfers: root.transfers;
+                        transfers-expanded <=> root.transfers-expanded;
+                        transfer-summary: root.transfer-summary;
+                        has-finished-transfers: root.has-finished-transfers;
+
+                        navigate(p) => { root.sftp-navigate(p); }
+                        go-up => { root.sftp-go-up(); }
+                        go-home => { root.sftp-go-home(); }
+                        refresh => { root.sftp-refresh(); }
+                        upload-clicked => { root.sftp-upload(); }
+                        mkdir-clicked => { root.sftp-mkdir(); }
+                        create-file-clicked => { root.sftp-create-file(); }
+                        toggle-tree => { root.sftp-toggle-tree(); }
+                        toggle-hidden => { root.sftp-toggle-hidden(); }
+                        refresh-tree => { root.sftp-refresh-tree(); }
+                        toggle-tree-node(p) => { root.sftp-toggle-tree-node(p); }
+                        select-tree-node(p) => { root.sftp-select-tree-node(p); }
+                        cd-in-terminal(p) => { root.sftp-cd-in-terminal(p); }
+                        entry-double-clicked(e) => { root.sftp-entry-double-clicked(e); }
+                        edit-entry(e) => { root.sftp-edit(e); }
+                        download-entry(e) => { root.sftp-download(e); }
+                        rename-entry(e) => { root.sftp-rename(e); }
+                        delete-entry(e) => { root.sftp-delete(e); }
+                        cancel-transfer(tid) => { root.sftp-cancel-transfer(tid); }
+                        clear-finished-transfers => { root.sftp-clear-finished(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Active Modal Layer
+    if root.active-modal == "server-library": ServerLibraryModal {
+        servers: root.library-servers;
+        search-query <=> root.library-search;
+        total-badge: root.library-total-badge;
+        close => { root.close-modal(); }
+        search-changed(q) => { root.lib-search-changed(q); }
+        new-server => { root.open-new-profile(); }
+        connect-server(id) => { root.connect-profile(id); }
+        edit-server(id) => { root.lib-edit-server(id); }
+        delete-server(id) => { root.lib-delete-server(id); }
+        open-known-hosts => { root.lib-open-known-hosts(); }
+        open-export => { root.lib-open-export(); }
+        open-import => { root.lib-open-import(); }
+    }
+
+    if root.active-modal == "connection": ConnectionModal {
+        mode: root.conn-mode;
+        title: root.conn-title;
+        error-text: root.conn-error;
+        busy: root.conn-busy;
+        has-existing-secret: root.conn-has-secret;
+        has-existing-ai-secret: root.conn-has-ai-secret;
+        ssh-config-hosts: root.conn-ssh-hosts;
+        ssh-config-warning: root.conn-ssh-warning;
+        ssh-config-match-ignored: root.conn-ssh-match-ignored;
+        name <=> root.conn-name;
+        host <=> root.conn-host;
+        port <=> root.conn-port;
+        username <=> root.conn-username;
+        auth-type <=> root.conn-auth-type;
+        private-key-path <=> root.conn-private-key-path;
+        secret <=> root.conn-secret;
+        save-secret <=> root.conn-save-secret;
+        ai-share-account <=> root.conn-ai-share;
+        ai-username <=> root.conn-ai-username;
+        ai-secret <=> root.conn-ai-secret;
+        port-forwards: root.conn-port-forwards;
+        close => { root.close-modal(); }
+        apply-ssh-config(a) => { root.conn-apply-ssh-config(a); }
+        browse-key-file => { root.conn-browse-key(); }
+        add-forward-rule(k, bh, bp, th, tp) => { root.conn-add-forward(k, bh, bp, th, tp); }
+        update-forward-rule(id, k, bh, bp, th, tp) => { root.conn-update-forward(id, k, bh, bp, th, tp); }
+        delete-forward-rule(id) => { root.conn-delete-forward(id); }
+        submit(ac) => { root.conn-submit(ac); }
+    }
+
+    if root.active-modal == "project": ProjectModal {
+        title: root.proj-modal-title;
+        error-text: root.proj-modal-error;
+        saving: root.proj-modal-saving;
+        name <=> root.proj-modal-name;
+        servers: root.proj-modal-servers;
+        close => { root.close-modal(); }
+        toggle-server(id) => { root.proj-toggle-server(id); }
+        select-all => { root.proj-select-all(); }
+        clear-all => { root.proj-clear-all(); }
+        save => { root.proj-save(); }
+    }
+
+    if root.active-modal == "command-library": CommandLibraryModal {
+        commands: root.cmd-library-items;
+        search-query <=> root.cmd-library-search;
+        count-badge: root.cmd-library-badge;
+        close => { root.close-modal(); }
+        search-changed(q) => { root.cmd-lib-search-changed(q); }
+        new-command => { root.cmd-new(); }
+        edit-command(id) => { root.cmd-edit(id); }
+        delete-command(id) => { root.cmd-delete(id); }
+    }
+
+    if root.active-modal == "command": CommandModal {
+        title: root.cmd-modal-title;
+        error-text: root.cmd-modal-error;
+        saving: root.cmd-modal-saving;
+        alias <=> root.cmd-modal-alias;
+        command <=> root.cmd-modal-command;
+        scope <=> root.cmd-modal-scope;
+        servers: root.cmd-modal-servers;
+        close => { root.close-modal(); }
+        toggle-server(id) => { root.cmd-toggle-server(id); }
+        save => { root.cmd-save(); }
+    }
+
+    if root.active-modal == "forward": PortForwardModal {
+        server-label: root.fwd-modal-server-label;
+        error-text: root.fwd-modal-error;
+        busy: root.fwd-modal-busy;
+        kind <=> root.fwd-modal-kind;
+        bind-host <=> root.fwd-modal-bind-host;
+        bind-port <=> root.fwd-modal-bind-port;
+        target-host <=> root.fwd-modal-target-host;
+        target-port <=> root.fwd-modal-target-port;
+        saved-forwards: root.fwd-modal-saved;
+        active-forwards: root.fwd-modal-active;
+        close => { root.close-modal(); }
+        start-forward => { root.fwd-start(); }
+        start-saved(r) => { root.fwd-start-saved(r); }
+        stop-forward(id) => { root.fwd-stop(id); }
+    }
+
+    if root.active-modal == "host-key": HostKeyModal {
+        changed-warning: root.hk-changed-warning;
+        title: root.hk-title;
+        description: root.hk-description;
+        new-algorithm-warning: root.hk-new-alg-warning;
+        key-type: root.hk-key-type;
+        expected-fingerprint: root.hk-expected-fp;
+        current-fingerprint: root.hk-current-fp;
+        current-label: root.hk-current-label;
+        trust-label: root.hk-trust-label;
+        busy: root.hk-busy;
+        close => { root.close-modal(); }
+        trust => { root.hk-trust(); }
+    }
+
+    if root.active-modal == "known-hosts": KnownHostsModal {
+        hosts: root.known-hosts;
+        close => { root.close-modal(); }
+        remove-host(hp) => { root.known-host-remove(hp); }
+    }
+
+    qs-modal := QuickSearchModal {
+        visible: root.active-modal == "quick-search";
+        query <=> root.qs-query;
+        items: root.qs-items;
+        close => { root.close-modal(); }
+        query-changed(q) => { root.qs-query-changed(q); }
+        move-selection(d) => { root.qs-move-selection(d); }
+        accept-selected => { root.qs-accept(); }
+        select-item(idx) => { root.qs-select-item(idx); }
+    }
+
+    if root.active-modal == "settings": SettingsModal {
+        active-tab <=> root.settings-tab;
+        ai-configured: root.ai-configured;
+        theme-setting: root.settings-theme;
+        locale-setting: root.settings-locale;
+        preview-local <=> root.settings-preview-local;
+        preview-bg: root.settings-preview-bg;
+        preview-fg: root.settings-preview-fg;
+        preview-cursor-color: root.settings-preview-cursor-color;
+        preview-accent-green: root.settings-preview-accent-green;
+        preview-accent-blue: root.settings-preview-accent-blue;
+        preview-font-family: root.settings-preview-font-family;
+        preview-font-size: root.settings-preview-font-size;
+        preview-cursor-style: root.settings-preview-cursor-style;
+        term-font-id: root.settings-term-font-id;
+        term-font-size: root.settings-term-font-size;
+        term-scheme-id: root.settings-term-scheme-id;
+        term-cursor-style: root.settings-term-cursor-style;
+        term-cursor-blink: root.settings-term-cursor-blink;
+        term-completion: root.settings-term-completion;
+        term-local-mode: root.settings-term-local-mode;
+        font-options: root.settings-font-options;
+        scheme-options: root.settings-scheme-options;
+
+        ai-provider-search <=> root.ai-set-search;
+        ai-providers: root.ai-set-providers;
+        ai-selected-id: root.ai-set-selected-id;
+        ai-selected-name: root.ai-set-selected-name;
+        ai-selected-category: root.ai-set-selected-category;
+        ai-selected-is-active: root.ai-set-selected-is-active;
+        ai-selected-has-key: root.ai-set-selected-has-key;
+        ai-base-url <=> root.ai-set-base-url;
+        ai-api-key <=> root.ai-set-api-key;
+        ai-show-key <=> root.ai-set-show-key;
+        ai-model <=> root.ai-set-model;
+        ai-model-filter <=> root.ai-set-model-filter;
+        ai-preset-models: root.ai-set-preset-models;
+        ai-fetched-models: root.ai-set-fetched-models;
+        ai-fetching: root.ai-set-fetching;
+        ai-saving: root.ai-set-saving;
+        ai-error: root.ai-set-error;
+        ai-saved-hint: root.ai-set-saved-hint;
+        known-hosts: root.known-hosts;
+
+        close => { root.close-modal(); }
+        set-theme(t) => { root.settings-set-theme(t); }
+        set-locale(l) => { root.settings-set-locale(l); }
+        toggle-preview-local(loc) => { root.settings-toggle-preview-local(loc); }
+        open-backup-export => { root.lib-open-export(); }
+        open-backup-import => { root.lib-open-import(); }
+        set-term-font(id) => { root.settings-set-term-font(id); }
+        change-term-font-size(d) => { root.settings-change-term-font-size(d); }
+        set-term-scheme(id) => { root.settings-set-term-scheme(id); }
+        set-term-cursor-style(s) => { root.settings-set-term-cursor-style(s); }
+        set-term-cursor-blink(b) => { root.settings-set-term-cursor-blink(b); }
+        set-term-completion(e) => { root.settings-set-term-completion(e); }
+        set-term-local-mode(m) => { root.settings-set-term-local-mode(m); }
+        ai-search-changed(q) => { root.ai-set-search-changed(q); }
+        ai-select-provider(id) => { root.ai-set-select-provider(id); }
+        ai-reset-url => { root.ai-set-reset-url(); }
+        ai-clear-key => { root.ai-set-clear-key(); }
+        ai-fetch-models => { root.ai-set-fetch-models(); }
+        ai-save-config(act) => { root.ai-set-save(act); }
+        remove-known-host(hp) => { root.known-host-remove(hp); }
+    }
+
+    if root.active-modal == "backup": BackupModal {
+        mode: root.backup-mode;
+        export-summary: root.backup-export-summary;
+        error-text: root.backup-error;
+        busy: root.backup-busy;
+        include-secrets <=> root.backup-include-secrets;
+        passphrase <=> root.backup-passphrase;
+        confirm-passphrase <=> root.backup-confirm-passphrase;
+        show-passphrase <=> root.backup-show-passphrase;
+        import-file-name: root.backup-import-file-name;
+        import-exported-at: root.backup-import-exported-at;
+        import-has-secrets: root.backup-import-has-secrets;
+        stat-servers: root.backup-stat-servers;
+        stat-projects: root.backup-stat-projects;
+        stat-commands: root.backup-stat-commands;
+        stat-hosts: root.backup-stat-hosts;
+        stat-ai-providers: root.backup-stat-ai-providers;
+        skip-secrets <=> root.backup-skip-secrets;
+        overwrite-settings <=> root.backup-overwrite-settings;
+        close => { root.close-modal(); }
+        change-import-file => { root.backup-change-import-file(); }
+        submit => { root.backup-submit(); }
+    }
+
+    editor-modal := FileEditorModal {
+        visible: root.active-modal == "file-editor";
+        prompt-open: root.active-prompt-kind != "";
+        file-name: root.editor-file-name;
+        file-path: root.editor-file-path;
+        server-title: root.editor-server-title;
+        content <=> root.editor-content;
+        loading: root.editor-loading;
+        saving: root.editor-saving;
+        dirty: root.editor-dirty;
+        lossy-decoded: root.editor-lossy-decoded;
+        error-text: root.editor-error;
+        word-wrap: root.editor-word-wrap;
+        font-size-px: root.editor-font-size;
+        line-ending: root.editor-line-ending;
+        stats-label: root.editor-stats-label;
+        find-open: root.editor-find-open;
+        find-query <=> root.editor-find-query;
+        find-count-label: root.editor-find-count-label;
+        has-find-matches: root.editor-has-find-matches;
+        close => { root.close-modal(); }
+        save-requested => { root.editor-save(); }
+        reload-requested => { root.editor-reload(); }
+        content-edited(txt) => { root.editor-content-edited(txt); }
+        toggle-word-wrap => { root.editor-toggle-word-wrap(); }
+        toggle-line-ending => { root.editor-toggle-line-ending(); }
+        change-font-size(d) => { root.editor-change-font-size(d); }
+        toggle-find => { root.editor-toggle-find(); }
+        close-find => { root.editor-close-find(); }
+        find-query-changed(q) => { root.editor-find-query-changed(q); }
+        find-next => { root.editor-find-next(); }
+        find-prev => { root.editor-find-prev(); }
+    }
+
+    // Confirm / Text Prompt Overlay (stacks above active modal)
+    if root.active-prompt-kind == "confirm": ConfirmModal {
+        title: root.confirm-title;
+        description: root.confirm-description;
+        confirm-label: root.confirm-label;
+        danger: root.confirm-danger;
+        busy: root.confirm-busy;
+        cancel => { root.confirm-cancel(); }
+        confirm => { root.confirm-ok(); }
+    }
+
+    prompt-modal := TextPromptModal {
+        visible: root.active-prompt-kind == "text";
+        title: root.text-prompt-title;
+        description: root.text-prompt-description;
+        field-label: root.text-prompt-field-label;
+        confirm-label: root.text-prompt-confirm-label;
+        error-text: root.text-prompt-error;
+        value <=> root.text-prompt-value;
+        cancel => { root.text-prompt-cancel(); }
+        submit(v) => { root.text-prompt-submit(v); }
+    }
+
+    if root.toast-message != "": ToastOverlay {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 22px;
+        message: root.toast-message;
+        is-error: root.toast-is-error;
+        dismiss => { root.dismiss-toast(); }
+    }
+}

@@ -1,0 +1,20 @@
+# Rust / Cargo build outputs
+/target/
+target/
+*.prev.exe
+*.pdb
+
+# Local environment & secret files
+.env
+.env.*
+*.pem
+*.key
+*.flintssh
+*.fluxssh
+
+# OS & Editor metadata
+.DS_Store
+**/.DS_Store
+Thumbs.db
+.vscode/
+.idea/

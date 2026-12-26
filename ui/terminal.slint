@@ -1,0 +1,1448 @@
+import { L } from "i18n.slint";
+import { Theme } from "theme.slint";
+import {
+    SlintCompletionItem,
+    SlintServerItem,
+    SlintSessionTab,
+    SlintTerminalBlockRect,
+    SlintTerminalRow,
+    SlintTerminalTab,
+} from "types.slint";
+import { FluxButton, FluxIcon, FluxIconButton, StatusDot } from "widgets.slint";
+
+export component SessionBar inherits Rectangle {
+    in property <[SlintSessionTab]> tabs;
+    in property <string> active-tab-id;
+    in property <bool> active-disconnected: false;
+    in property <bool> active-is-local: false;
+    in property <bool> active-sftp-available: false;
+    in property <bool> has-active-tab: false;
+    in property <bool> reconnecting: false;
+    in property <bool> files-collapsed: true;
+
+    callback select-tab(tab-id: string);
+    callback close-tab(tab-id: string);
+    callback new-connection();
+    callback reconnect();
+    callback open-forwards();
+    callback toggle-files();
+
+    height: 34px;
+    background: Theme.bg-chrome;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        // Scrollable tabs strip
+        Flickable {
+            horizontal-stretch: 1;
+            content-width: tabs-layout.preferred-width;
+            interactive: true;
+
+            tabs-layout := HorizontalLayout {
+                height: parent.height;
+                spacing: 3px;
+                alignment: start;
+
+                for tab in root.tabs: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 25px;
+                        border-radius: 4px;
+                        background: tab.is-active
+                            ? Theme.bg-elevated
+                            : (tab-ta.has-hover ? Theme.bg-hover : transparent);
+                        border-width: tab.is-active ? 1px : 0px;
+                        border-color: Theme.border;
+
+                        tab-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-tab(tab.tab-id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 5px;
+                            spacing: 6px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                StatusDot { status: tab.status; }
+                            }
+                            Text {
+                                text: tab.title;
+                                font-family: Theme.font-ui;
+                                font-size: 11.5px;
+                                font-weight: tab.is-active ? 600 : 450;
+                                color: tab.is-active
+                                    ? Theme.active-fg
+                                    : (tab-ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+                                vertical-alignment: center;
+                                max-width: 156px;
+                                overflow: elide;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                close-ta := TouchArea {
+                                    width: 16px;
+                                    height: 16px;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.close-tab(tab.tab-id); }
+                                    Rectangle {
+                                        width: 16px;
+                                        height: 16px;
+                                        border-radius: 3px;
+                                        background: close-ta.has-hover ? Theme.bg-active : transparent;
+                                        FluxIcon {
+                                            x: 3px;
+                                            y: 3px;
+                                            source: @image-url("../icons/ui/x.svg");
+                                            icon-size: 10px;
+                                            tint: close-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    FluxIconButton {
+                        icon: @image-url("../icons/ui/plus.svg");
+                        icon-size: 13px;
+                        btn-size: 24px;
+                        clicked => { root.new-connection(); }
+                    }
+                }
+            }
+        }
+
+        // Right toolbar actions (Flat, restrained toolbar buttons)
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+
+            if root.has-active-tab && root.active-disconnected: VerticalLayout {
+                alignment: center;
+                FluxButton {
+                    label: root.reconnecting ? L.terminal-reconnecting : L.terminal-reconnect;
+                    variant: "primary";
+                    enabled: !root.reconnecting;
+                    btn-height: 24px;
+                    h-padding: 9px;
+                    font-size: 11.5px;
+                    has-icon: true;
+                    icon: @image-url("../icons/ui/rotate-cw.svg");
+                    icon-size: 11.5px;
+                    clicked => { root.reconnect(); }
+                }
+            }
+
+            if root.has-active-tab && !root.active-is-local: VerticalLayout {
+                alignment: center;
+                FluxButton {
+                    label: L.forward-label;
+                    variant: "ghost";
+                    enabled: !root.active-disconnected;
+                    btn-height: 24px;
+                    h-padding: 8px;
+                    font-size: 11.5px;
+                    has-icon: true;
+                    icon: @image-url("../icons/ui/arrow-left-right.svg");
+                    icon-size: 11.5px;
+                    clicked => { root.open-forwards(); }
+                }
+            }
+
+            if root.has-active-tab: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 24px;
+                    border-radius: 4px;
+                    opacity: (root.active-sftp-available && !root.active-disconnected) ? 1.0 : 0.42;
+                    background: !root.files-collapsed
+                        ? Theme.bg-active
+                        : (sftp-btn-ta.has-hover && root.active-sftp-available ? Theme.bg-hover : transparent);
+                    border-width: !root.files-collapsed ? 1px : 0px;
+                    border-color: Theme.border-strong;
+
+                    sftp-btn-ta := TouchArea {
+                        enabled: root.active-sftp-available && !root.active-disconnected;
+                        mouse-cursor: self.enabled ? pointer : default;
+                        clicked => { root.toggle-files(); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 5px;
+                        VerticalLayout {
+                            alignment: center;
+                            FluxIcon {
+                                source: @image-url("../icons/ui/folder-sync.svg");
+                                icon-size: 11.5px;
+                                tint: !root.files-collapsed ? Theme.text-primary : Theme.text-secondary;
+                            }
+                        }
+                        Text {
+                            text: L.tabbar-sftp-label;
+                            font-family: Theme.font-ui;
+                            font-size: 11.5px;
+                            font-weight: !root.files-collapsed ? 600 : 450;
+                            color: !root.files-collapsed
+                                ? Theme.text-primary
+                                : (sftp-btn-ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+export component EmptyWorkspaceView inherits Rectangle {
+    in property <bool> has-project: false;
+    in property <[SlintServerItem]> project-servers;
+    in property <bool> connecting-all: false;
+
+    callback new-project();
+    callback quick-connect();
+    callback new-profile();
+    callback open-server-library();
+    callback manage-project-servers();
+    callback connect-server(profile-id: string);
+    callback connect-all();
+
+    background: Theme.bg-root;
+
+    // Clean, Left-Aligned Desktop Workbench Start View (Zero glowing centered hero icon boxes!)
+    if !root.has-project: HorizontalLayout {
+        alignment: center;
+
+        VerticalLayout {
+            width: min(440px, root.width - 48px);
+            alignment: center;
+            spacing: 14px;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: L.project-empty-title;
+                    font-family: Theme.font-ui;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: L.project-empty-hint;
+                    font-family: Theme.font-ui;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            Rectangle {
+                border-radius: 6px;
+                background: Theme.bg-panel;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                VerticalLayout {
+                    // Action 1: New project
+                    Rectangle {
+                        height: 38px;
+                        background: act1-ta.has-hover ? Theme.bg-hover : transparent;
+                        act1-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.new-project(); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 9px;
+                            VerticalLayout {
+                                alignment: center;
+                                FluxIcon {
+                                    source: @image-url("../icons/ui/folder-plus.svg");
+                                    icon-size: 13.5px;
+                                    tint: Theme.text-secondary;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: L.project-empty-new;
+                                font-family: Theme.font-ui;
+                                font-size: 12.5px;
+                                font-weight: 500;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                FluxIcon {
+                                    source: @image-url("../icons/ui/arrow-right.svg");
+                                    icon-size: 12px;
+                                    tint: Theme.text-muted;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.row-divider;
+                        }
+                    }
+
+                    // Action 2: Quick connect
+                    Rectangle {
+                        height: 38px;
+                        background: act2-ta.has-hover ? Theme.bg-hover : transparent;
+                        act2-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.quick-connect(); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 9px;
+                            VerticalLayout {
+                                alignment: center;
+                                FluxIcon {
+                                    source: @image-url("../icons/ui/terminal.svg");
+                                    icon-size: 13.5px;
+                                    tint: Theme.text-secondary;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: L.welcome-quick-connect;
+                                font-family: Theme.font-ui;
+                                font-size: 12.5px;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "Ctrl+N";
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.row-divider;
+                        }
+                    }
+
+                    // Action 3: Save server profile
+                    Rectangle {
+                        height: 38px;
+                        background: act3-ta.has-hover ? Theme.bg-hover : transparent;
+                        act3-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.new-profile(); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 9px;
+                            VerticalLayout {
+                                alignment: center;
+                                FluxIcon {
+                                    source: @image-url("../icons/ui/server.svg");
+                                    icon-size: 13.5px;
+                                    tint: Theme.text-secondary;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: L.welcome-save-profile;
+                                font-family: Theme.font-ui;
+                                font-size: 12.5px;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                FluxIcon {
+                                    source: @image-url("../icons/ui/plus.svg");
+                                    icon-size: 12px;
+                                    tint: Theme.text-muted;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.has-project: HorizontalLayout {
+        alignment: center;
+
+        VerticalLayout {
+            width: min(480px, root.width - 48px);
+            alignment: center;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Text {
+                        text: L.terminal-connect-title;
+                        font-family: Theme.font-ui;
+                        font-size: 14.5px;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                    }
+                    Text {
+                        text: root.project-servers.length > 0
+                            ? L.terminal-connect-hint
+                            : L.terminal-no-servers;
+                        font-family: Theme.font-ui;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if root.project-servers.length > 1: VerticalLayout {
+                    alignment: end;
+                    FluxButton {
+                        label: root.connecting-all ? L.project-connecting : L.terminal-connect-all;
+                        variant: "secondary";
+                        btn-height: 26px;
+                        h-padding: 10px;
+                        font-size: 11.5px;
+                        enabled: !root.connecting-all;
+                        clicked => { root.connect-all(); }
+                    }
+                }
+            }
+
+            if root.project-servers.length == 0: HorizontalLayout {
+                padding-top: 2px;
+                spacing: 8px;
+                alignment: start;
+                FluxButton {
+                    label: L.project-manage-servers;
+                    variant: "primary";
+                    btn-height: 28px;
+                    clicked => { root.manage-project-servers(); }
+                }
+                FluxButton {
+                    label: L.project-open-library;
+                    variant: "secondary";
+                    btn-height: 28px;
+                    clicked => { root.open-server-library(); }
+                }
+            }
+
+            if root.project-servers.length > 0: Rectangle {
+                border-radius: 6px;
+                background: Theme.bg-panel;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                VerticalLayout {
+                    for srv[idx] in root.project-servers: Rectangle {
+                        height: 42px;
+                        background: srv-card-ta.has-hover ? Theme.bg-hover : transparent;
+
+                        srv-card-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            enabled: !srv.connecting;
+                            clicked => { root.connect-server(srv.id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: srv.connected
+                                        ? Theme.success
+                                        : srv.connecting
+                                            ? Theme.warning
+                                            : Theme.border-strong;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                FluxIcon {
+                                    source: srv.is-local
+                                        ? @image-url("../icons/ui/monitor.svg")
+                                        : @image-url("../icons/ui/server.svg");
+                                    icon-size: 13.5px;
+                                    tint: srv.connected ? Theme.text-primary : Theme.text-secondary;
+                                }
+                            }
+
+                            Text {
+                                text: srv.name;
+                                font-family: Theme.font-ui;
+                                font-size: 12.5px;
+                                font-weight: 500;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+
+                            if srv.is-local: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 16px;
+                                    border-radius: 3px;
+                                    background: Theme.bg-subtle;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    HorizontalLayout {
+                                        padding-left: 5px;
+                                        padding-right: 5px;
+                                        Text {
+                                            text: L.local-server-tag;
+                                            font-family: Theme.font-ui;
+                                            font-size: 10px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: srv.subtitle;
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: srv.connecting ? L.project-connecting : L.project-connect;
+                                font-family: Theme.font-ui;
+                                font-size: 11.5px;
+                                color: srv-card-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        if idx + 1 < root.project-servers.length: Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.row-divider;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component TerminalDock inherits Rectangle {
+    in property <[SlintTerminalTab]> terminals;
+    in property <string> active-terminal-id;
+    in property <bool> disconnected: false;
+    in property <bool> reconnecting: false;
+
+    // Appearance & grid state
+    in property <string> term-font-family: "Consolas";
+    in property <int> term-font-size: 14;
+    in property <color> term-bg: #111214;
+    in property <color> term-fg: #e2e4e9;
+    in property <color> term-cursor-color: #5893d4;
+    in property <string> term-cursor-style: "bar";
+    in property <bool> cursor-visible: true;
+    in property <bool> cursor-blink-phase: true;
+    in property <int> cursor-row: 0;
+    in property <int> cursor-col: 0;
+    in property <int> scrollback-offset: 0;
+    in property <int> scrollback-len: 0;
+
+    in property <[SlintTerminalRow]> rows;
+    in property <[SlintTerminalBlockRect]> blocks;
+    in property <bool> has-selection: false;
+    in property <bool> copied-recently: false;
+
+    // Command completion palette
+    in property <bool> palette-open: false;
+    in property <bool> palette-user-selected: false;
+    in property <string> palette-prefix: "";
+    in property <string> palette-count-label: "";
+    in property <[SlintCompletionItem]> palette-items;
+
+    callback select-terminal(terminal-id: string);
+    callback new-terminal();
+    callback close-terminal(terminal-id: string);
+    callback rename-terminal(terminal-id: string, title: string);
+    callback change-font-size(delta: int);
+    callback clear-terminal();
+    callback reconnect();
+
+    callback viewport-resized(cols: int, rows: int);
+    callback key-input(text: string, ctrl: bool, alt: bool, shift: bool);
+    callback paste-requested();
+    callback copy-selection();
+    callback send-selection-to-ai();
+    callback copy-block(block-id: int);
+    callback send-block-to-ai(block-id: int);
+    callback scroll-wheel(lines: int);
+    callback scroll-to-bottom();
+    callback selection-start(row: int, col: int);
+    callback selection-update(row: int, col: int);
+    callback selection-end();
+
+    callback palette-move(delta: int);
+    callback palette-accept(index: int);
+    callback palette-dismiss();
+
+    property <string> renaming-id: "";
+    property <string> rename-draft: "";
+
+    public function focus-terminal() {
+        term-focus.focus();
+    }
+
+    background: root.term-bg;
+
+    VerticalLayout {
+        // Compact Sub-tab Bar (29px — flat neutral tabs, zero glowing blue pills)
+        Rectangle {
+            height: 29px;
+            background: Theme.bg-chrome;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 6px;
+
+                Flickable {
+                    horizontal-stretch: 1;
+                    content-width: subtabs.preferred-width;
+                    interactive: true;
+
+                    subtabs := HorizontalLayout {
+                        height: parent.height;
+                        spacing: 3px;
+                        alignment: start;
+
+                        for term in root.terminals: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 21px;
+                                border-radius: 4px;
+                                background: term.is-active
+                                    ? Theme.bg-elevated
+                                    : (tt-ta.has-hover ? Theme.bg-hover : transparent);
+                                border-width: term.is-active ? 1px : 0px;
+                                border-color: Theme.border;
+
+                                tt-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.select-terminal(term.terminal-id);
+                                        term-focus.focus();
+                                    }
+                                    double-clicked => {
+                                        root.renaming-id = term.terminal-id;
+                                        root.rename-draft = term.title;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 6px;
+                                    spacing: 5px;
+
+                                    if term.status != "connected": VerticalLayout {
+                                        alignment: center;
+                                        StatusDot { status: term.status; }
+                                    }
+
+                                    if root.renaming-id != term.terminal-id: Text {
+                                        text: term.title;
+                                        font-family: Theme.font-ui;
+                                        font-size: 11px;
+                                        font-weight: term.is-active ? 600 : 450;
+                                        color: term.is-active
+                                            ? Theme.active-fg
+                                            : (tt-ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+                                        vertical-alignment: center;
+                                    }
+
+                                    if root.renaming-id == term.terminal-id: Rectangle {
+                                        width: 92px;
+                                        height: 18px;
+                                        border-radius: 3px;
+                                        background: Theme.bg-input;
+                                        border-width: 1px;
+                                        border-color: Theme.accent;
+                                        rename-ti := TextInput {
+                                            x: 4px;
+                                            width: parent.width - 8px;
+                                            height: parent.height;
+                                            text <=> root.rename-draft;
+                                            font-family: Theme.font-ui;
+                                            font-size: 11px;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                            accepted => {
+                                                let tid = root.renaming-id;
+                                                root.renaming-id = "";
+                                                root.rename-terminal(tid, self.text);
+                                                term-focus.focus();
+                                            }
+                                            key-pressed(ev) => {
+                                                if (ev.text == Key.Escape) {
+                                                    root.renaming-id = "";
+                                                    term-focus.focus();
+                                                    accept
+                                                } else {
+                                                    reject
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if root.terminals.length > 1: VerticalLayout {
+                                        alignment: center;
+                                        dt-ta := TouchArea {
+                                            width: 13px;
+                                            height: 13px;
+                                            mouse-cursor: pointer;
+                                            clicked => { root.close-terminal(term.terminal-id); }
+                                            FluxIcon {
+                                                x: 1.5px;
+                                                y: 1.5px;
+                                                source: @image-url("../icons/ui/x.svg");
+                                                icon-size: 9.5px;
+                                                tint: dt-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            FluxIconButton {
+                                icon: @image-url("../icons/ui/plus.svg");
+                                icon-size: 12px;
+                                btn-size: 21px;
+                                clicked => {
+                                    root.new-terminal();
+                                    term-focus.focus();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Quiet Flat Font Stepper + Clear Icon
+                HorizontalLayout {
+                    spacing: 2px;
+                    alignment: end;
+
+                    VerticalLayout {
+                        alignment: center;
+                        FluxIconButton {
+                            icon: @image-url("../icons/ui/minus.svg");
+                            icon-size: 10.5px;
+                            btn-size: 20px;
+                            clicked => { root.change-font-size(-1); }
+                        }
+                    }
+                    Text {
+                        text: root.term-font-size + "px";
+                        font-family: Theme.font-mono;
+                        font-size: 10.5px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        width: 30px;
+                        horizontal-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        FluxIconButton {
+                            icon: @image-url("../icons/ui/plus.svg");
+                            icon-size: 10.5px;
+                            btn-size: 20px;
+                            clicked => { root.change-font-size(1); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 1px;
+                            height: 12px;
+                            background: Theme.border;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        FluxIconButton {
+                            icon: @image-url("../icons/ui/eraser.svg");
+                            icon-size: 11.5px;
+                            btn-size: 21px;
+                            clicked => {
+                                root.clear-terminal();
+                                term-focus.focus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+        }
+
+        // Terminal VT100 Viewport
+        viewport := Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: root.term-bg;
+
+            // Hidden font width probe for exact monospace cell advance (zero letter-spacing!)
+            measurer := Text {
+                x: -9999px;
+                y: 0;
+                text: "MMMMMMMMMMMMMMMMMMMM";
+                font-family: root.term-font-family;
+                font-size: root.term-font-size * 1px;
+                font-weight: 400;
+            }
+
+            property <length> pad-x: 14px;
+            property <length> pad-y: 10px;
+            property <length> cell-w: max(6px, measurer.preferred-width / 20);
+            property <length> row-h: max(15px, round(root.term-font-size * 1.42) * 1px);
+            property <int> calc-cols: max(10, floor(max(60px, viewport.width - 28px) / cell-w));
+            property <int> calc-rows: max(4, floor(max(50px, viewport.height - 20px) / row-h));
+            property <int> action-pill-block-id: -1;
+            property <int> pointer-row: mouse-ta.has-hover
+                ? floor((mouse-ta.mouse-y - viewport.pad-y) / viewport.row-h)
+                : -1;
+
+            changed calc-cols => { root.viewport-resized(self.calc-cols, self.calc-rows); }
+            changed calc-rows => { root.viewport-resized(self.calc-cols, self.calc-rows); }
+
+            term-focus := FocusScope {
+                width: parent.width;
+                height: parent.height;
+                focus-on-click: true;
+
+                key-pressed(ev) => {
+                    // Palette navigation when popup is visible
+                    if (root.palette-open && !ev.modifiers.control && !ev.modifiers.alt && !ev.modifiers.meta) {
+                        if (ev.text == Key.UpArrow) {
+                            root.palette-move(-1);
+                            return accept;
+                        }
+                        if (ev.text == Key.DownArrow) {
+                            root.palette-move(1);
+                            return accept;
+                        }
+                        if (ev.text == Key.Tab) {
+                            root.palette-accept(-1);
+                            return accept;
+                        }
+                        if (ev.text == Key.Return && root.palette-user-selected) {
+                            root.palette-accept(-1);
+                            return accept;
+                        }
+                        if (ev.text == Key.Escape) {
+                            root.palette-dismiss();
+                            return accept;
+                        }
+                    }
+
+                    // Clipboard shortcuts: Ctrl+Shift+C / Ctrl+Shift+V / Shift+Insert
+                    if (ev.modifiers.control && ev.modifiers.shift && (ev.text == "c" || ev.text == "C" || ev.text == "\u{0003}")) {
+                        root.copy-selection();
+                        return accept;
+                    }
+                    if ((ev.modifiers.control && ev.modifiers.shift && (ev.text == "v" || ev.text == "V" || ev.text == "\u{0016}"))
+                        || (ev.modifiers.shift && ev.text == Key.Insert)) {
+                        root.paste-requested();
+                        return accept;
+                    }
+
+                    // Global window shortcuts bubble up (`reject`)
+                    if (ev.modifiers.control && !ev.modifiers.shift && !ev.modifiers.alt
+                        && (ev.text == "b" || ev.text == "B" || ev.text == "n" || ev.text == "N"
+                            || ev.text == "e" || ev.text == "E" || ev.text == "j" || ev.text == "J"
+                            || ev.text == "k" || ev.text == "K")) {
+                        return reject;
+                    }
+
+                    root.key-input(
+                        ev.text,
+                        ev.modifiers.control,
+                        ev.modifiers.alt,
+                        ev.modifiers.shift,
+                    );
+                    accept
+                }
+
+                // Visual Command Block Cards (behind mouse-ta so they NEVER swallow selection clicks!)
+                for blk in root.blocks: Rectangle {
+                    property <bool> row-inside: (viewport.pointer-row >= blk.top-row
+                        && viewport.pointer-row < blk.top-row + blk.height-rows)
+                        || viewport.action-pill-block-id == blk.block-id;
+
+                    x: viewport.pad-x - 7px;
+                    y: viewport.pad-y + blk.top-row * viewport.row-h - 1px;
+                    width: viewport.width - viewport.pad-x * 2 + 12px;
+                    height: max(viewport.row-h, blk.height-rows * viewport.row-h) + 2px;
+                    border-radius: 4px;
+                    background: self.row-inside ? Theme.term-block-hover-bg : Theme.term-block-bg;
+                    border-width: 1px;
+                    border-color: self.row-inside ? Theme.term-block-hover-border : Theme.term-block-border;
+
+                    // Left vertical block rail
+                    Rectangle {
+                        x: 0px;
+                        y: 3px;
+                        width: 2px;
+                        height: max(6px, parent.height - 6px);
+                        border-radius: 1px;
+                        background: parent.row-inside ? Theme.text-secondary : Theme.term-block-rail;
+                    }
+                }
+
+                // Mouse interaction layer (selection, scroll, right-click paste)
+                mouse-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    mouse-cursor: text;
+
+                    pointer-event(ev) => {
+                        let r = max(0, floor((self.mouse-y - viewport.pad-y) / viewport.row-h));
+                        let c = max(0, floor((self.mouse-x - viewport.pad-x) / viewport.cell-w));
+                        if (ev.kind == PointerEventKind.down) {
+                            term-focus.focus();
+                            if (ev.button == PointerEventButton.right) {
+                                root.paste-requested();
+                            } else if (ev.button == PointerEventButton.left) {
+                                root.selection-start(r, c);
+                            }
+                        } else if (ev.kind == PointerEventKind.move && self.pressed) {
+                            root.selection-update(r, c);
+                        } else if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                            root.selection-end();
+                        }
+                    }
+
+                    scroll-event(ev) => {
+                        let lines = round(ev.delta-y / 20px);
+                        if (lines != 0) {
+                            root.scroll-wheel(lines);
+                        }
+                        accept
+                    }
+                }
+
+                // Rendered VT100 Rows & Grid-Locked Spans
+                for row in root.rows: Rectangle {
+                    x: 0;
+                    y: viewport.pad-y + row.row-idx * viewport.row-h;
+                    width: viewport.width;
+                    height: viewport.row-h;
+
+                    for span in row.spans: Rectangle {
+                        x: viewport.pad-x + span.x-col * viewport.cell-w;
+                        y: 0;
+                        width: span.width-cols * viewport.cell-w;
+                        height: viewport.row-h;
+                        background: span.has-bg ? span.bg : transparent;
+
+                        if span.is-wide: Text {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            text: span.text;
+                            color: span.fg;
+                            font-family: root.term-font-family;
+                            font-size: root.term-font-size * 1px;
+                            font-weight: span.bold ? 700 : 400;
+                            font-italic: span.italic;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                        }
+
+                        if !span.is-wide: Text {
+                            x: 0;
+                            y: 0;
+                            height: parent.height;
+                            text: span.text;
+                            color: span.fg;
+                            font-family: root.term-font-family;
+                            font-size: root.term-font-size * 1px;
+                            font-weight: span.bold ? 700 : 400;
+                            font-italic: span.italic;
+                            vertical-alignment: center;
+                            horizontal-alignment: left;
+                        }
+
+                        if span.underline: Rectangle {
+                            y: parent.height - 2px;
+                            width: parent.width;
+                            height: 1px;
+                            background: span.fg;
+                        }
+                    }
+                }
+
+                // Floating Top-Right Action Bar for Hovered Command Block
+                for blk in root.blocks: Rectangle {
+                    property <bool> row-hovered: mouse-ta.has-hover
+                        && !mouse-ta.pressed
+                        && viewport.pointer-row >= blk.top-row
+                        && viewport.pointer-row < blk.top-row + blk.height-rows;
+                    property <bool> pill-hovered: blk-copy.has-hover || blk-ai.has-hover;
+
+                    changed pill-hovered => {
+                        if (self.pill-hovered) {
+                            viewport.action-pill-block-id = blk.block-id;
+                        } else if (viewport.action-pill-block-id == blk.block-id) {
+                            viewport.action-pill-block-id = -1;
+                        }
+                    }
+
+                    visible: self.row-hovered || self.pill-hovered;
+                    width: pill-row.preferred-width;
+                    height: 22px;
+                    x: viewport.width - viewport.pad-x - self.width;
+                    y: viewport.pad-y + blk.top-row * viewport.row-h + 2px;
+                    border-radius: 4px;
+                    background: Theme.bg-elevated;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+                    drop-shadow-blur: 8px;
+                    drop-shadow-color: #00000040;
+
+                    pill-row := HorizontalLayout {
+                        padding-left: 3px;
+                        padding-right: 3px;
+                        spacing: 2px;
+
+                        blk-copy := TouchArea {
+                            width: copy-inner.preferred-width;
+                            mouse-cursor: pointer;
+                            clicked => { root.copy-block(blk.block-id); }
+                            Rectangle {
+                                border-radius: 3px;
+                                background: blk-copy.has-hover ? Theme.bg-hover : transparent;
+                                copy-inner := HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 4px;
+                                    alignment: center;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluxIcon {
+                                            source: @image-url("../icons/ui/copy.svg");
+                                            icon-size: 10.5px;
+                                            tint: blk-copy.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                        }
+                                    }
+                                    Text {
+                                        text: L.terminal-copy;
+                                        font-family: Theme.font-ui;
+                                        font-size: 10.5px;
+                                        color: blk-copy.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 1px;
+                                height: 11px;
+                                background: Theme.border;
+                            }
+                        }
+
+                        blk-ai := TouchArea {
+                            width: ai-inner.preferred-width;
+                            mouse-cursor: pointer;
+                            clicked => { root.send-block-to-ai(blk.block-id); }
+                            Rectangle {
+                                border-radius: 3px;
+                                background: blk-ai.has-hover ? Theme.bg-hover : transparent;
+                                ai-inner := HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 4px;
+                                    alignment: center;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        FluxIcon {
+                                            source: @image-url("../icons/ui/arrow-right.svg");
+                                            icon-size: 10.5px;
+                                            tint: blk-ai.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                        }
+                                    }
+                                    Text {
+                                        text: L.terminal-send-to-ai;
+                                        font-family: Theme.font-ui;
+                                        font-size: 10.5px;
+                                        color: blk-ai.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Terminal Cursor
+                if root.cursor-visible && !root.disconnected && root.cursor-blink-phase: Rectangle {
+                    x: viewport.pad-x + root.cursor-col * viewport.cell-w;
+                    y: root.term-cursor-style == "underline"
+                        ? (viewport.pad-y + root.cursor-row * viewport.row-h + viewport.row-h - 2px)
+                        : (viewport.pad-y + root.cursor-row * viewport.row-h + 1px);
+                    width: root.term-cursor-style == "bar" ? 2px : viewport.cell-w;
+                    height: root.term-cursor-style == "underline" ? 2px : (viewport.row-h - 2px);
+                    border-radius: root.term-cursor-style == "bar" ? 1px : 0px;
+                    background: root.term-cursor-style == "block"
+                        ? root.term-cursor-color.with-alpha(0.72)
+                        : root.term-cursor-color;
+                }
+            }
+
+            // Scrollbar track & thumb when scrollback > 0
+            if root.scrollback-len > 0: Rectangle {
+                x: viewport.width - 7px;
+                y: 6px;
+                width: 4px;
+                height: viewport.height - 12px;
+                border-radius: 2px;
+                background: transparent;
+                Rectangle {
+                    property <float> ratio: max(0.08, min(1.0, viewport.calc-rows / max(1, viewport.calc-rows + root.scrollback-len)));
+                    property <float> pos-frac: root.scrollback-len > 0
+                        ? (1.0 - root.scrollback-offset / root.scrollback-len)
+                        : 1.0;
+                    width: 4px;
+                    height: max(22px, parent.height * ratio);
+                    y: (parent.height - self.height) * pos-frac;
+                    border-radius: 2px;
+                    background: root.scrollback-offset > 0
+                        ? Theme.text-muted
+                        : Theme.border-strong;
+                }
+            }
+
+            // Scroll-to-bottom button when scrolled up
+            if root.scrollback-offset > 0: Rectangle {
+                x: (viewport.width - 30px) / 2;
+                y: viewport.height - 36px;
+                width: 30px;
+                height: 24px;
+                border-radius: 5px;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                drop-shadow-blur: 8px;
+                drop-shadow-color: #00000044;
+                sb-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.scroll-to-bottom(); }
+                }
+                FluxIcon {
+                    x: 8.5px;
+                    y: 5.5px;
+                    source: @image-url("../icons/ui/arrow-down.svg");
+                    icon-size: 13px;
+                    tint: Theme.text-primary;
+                }
+            }
+
+            // Floating Selection Bar
+            if root.has-selection: Rectangle {
+                x: viewport.width - self.width - 14px;
+                y: viewport.height - 42px;
+                width: 168px;
+                height: 30px;
+                border-radius: 6px;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                drop-shadow-blur: 12px;
+                drop-shadow-color: #0000005c;
+
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 3px;
+                    FluxButton {
+                        label: root.copied-recently ? L.terminal-copied : L.terminal-copy;
+                        variant: "ghost";
+                        btn-height: 24px;
+                        h-padding: 8px;
+                        font-size: 11px;
+                        has-icon: true;
+                        icon: @image-url("../icons/ui/copy.svg");
+                        icon-size: 11px;
+                        clicked => { root.copy-selection(); }
+                    }
+                    FluxButton {
+                        label: L.terminal-send-to-ai;
+                        variant: "secondary";
+                        btn-height: 24px;
+                        h-padding: 8px;
+                        font-size: 11px;
+                        clicked => { root.send-selection-to-ai(); }
+                    }
+                }
+            }
+
+            // Command Completion Palette
+            if root.palette-open && root.palette-items.length > 0: Rectangle {
+                property <length> box-w: min(370px, max(240px, viewport.width - 20px));
+                property <length> raw-x: viewport.pad-x + root.cursor-col * viewport.cell-w;
+                property <length> raw-y: viewport.pad-y + (root.cursor-row + 1) * viewport.row-h + 4px;
+                property <length> box-h: min(268px, pal-list.preferred-height + 50px);
+
+                x: min(self.raw-x, max(10px, viewport.width - self.box-w - 10px));
+                y: self.raw-y + self.box-h > viewport.height - 10px
+                    ? max(10px, viewport.pad-y + root.cursor-row * viewport.row-h - self.box-h - 4px)
+                    : self.raw-y;
+                width: self.box-w;
+                height: self.box-h;
+                z: 40;
+                border-radius: 6px;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: #00000070;
+                clip: true;
+
+                VerticalLayout {
+                    Rectangle {
+                        height: 26px;
+                        background: Theme.bg-chrome;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            spacing: 6px;
+                            Text {
+                                text: L.terminal-complete-title;
+                                font-family: Theme.font-ui;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.palette-count-label;
+                                font-family: Theme.font-mono;
+                                font-size: 10px;
+                                color: Theme.text-muted;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                    }
+
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: pal-list.preferred-height;
+                        pal-list := VerticalLayout {
+                            padding: 4px;
+                            spacing: 1px;
+                            for item[idx] in root.palette-items: Rectangle {
+                                height: item.detail != "" ? 42px : 27px;
+                                border-radius: 4px;
+                                background: item.is-selected
+                                    ? Theme.bg-active
+                                    : (pal-ta.has-hover ? Theme.bg-hover : transparent);
+
+                                if item.is-selected: Rectangle {
+                                    x: 0;
+                                    y: 5px;
+                                    width: 2px;
+                                    height: parent.height - 10px;
+                                    border-radius: 1px;
+                                    background: Theme.accent;
+                                }
+
+                                pal-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.palette-accept(idx);
+                                        term-focus.focus();
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    padding-left: 9px;
+                                    padding-right: 9px;
+                                    alignment: center;
+                                    spacing: 1px;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            text: item.label;
+                                            font-family: Theme.font-mono;
+                                            font-size: 12px;
+                                            font-weight: item.is-selected ? 600 : 450;
+                                            color: item.is-selected ? Theme.active-fg : Theme.text-primary;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        if item.is-custom: Rectangle {
+                                            height: 15px;
+                                            horizontal-stretch: 0;
+                                            border-radius: 3px;
+                                            background: Theme.bg-subtle;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            HorizontalLayout {
+                                                padding-left: 5px;
+                                                padding-right: 5px;
+                                                Text {
+                                                    text: L.terminal-complete-custom;
+                                                    font-family: Theme.font-ui;
+                                                    font-size: 9.5px;
+                                                    color: Theme.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        if item.is-recent && !item.is-custom: Rectangle {
+                                            height: 15px;
+                                            horizontal-stretch: 0;
+                                            border-radius: 3px;
+                                            background: Theme.bg-subtle;
+                                            HorizontalLayout {
+                                                padding-left: 5px;
+                                                padding-right: 5px;
+                                                Text {
+                                                    text: L.terminal-complete-recent;
+                                                    font-family: Theme.font-ui;
+                                                    font-size: 9.5px;
+                                                    color: Theme.text-muted;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+
+                                    if item.detail != "": Text {
+                                        text: item.detail;
+                                        font-family: Theme.font-mono;
+                                        font-size: 10.5px;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 23px;
+                        background: Theme.bg-chrome;
+                        Rectangle {
+                            y: 0;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            Text {
+                                text: L.terminal-complete-hint;
+                                font-family: Theme.font-ui;
+                                font-size: 10px;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Reconnect Banner Overlay
+            if root.disconnected: Rectangle {
+                x: (viewport.width - 172px) / 2;
+                y: viewport.height - 52px;
+                width: 172px;
+                height: 36px;
+                border-radius: 6px;
+                background: Theme.bg-elevated;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                drop-shadow-blur: 12px;
+                drop-shadow-color: #0000005c;
+                HorizontalLayout {
+                    padding: 4px;
+                    alignment: center;
+                    FluxButton {
+                        label: root.reconnecting ? L.terminal-reconnecting : L.terminal-reconnect;
+                        variant: "primary";
+                        enabled: !root.reconnecting;
+                        btn-height: 26px;
+                        fill-width: true;
+                        has-icon: true;
+                        icon: @image-url("../icons/ui/rotate-cw.svg");
+                        icon-size: 11.5px;
+                        clicked => { root.reconnect(); }
+                    }
+                }
+            }
+        }
+    }
+}
