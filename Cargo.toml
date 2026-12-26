@@ -1,6 +1,6 @@
 [package]
 name = "flint-ssh"
-version = "0.1.0"
+version = "0.1.1"
 description = "Native pure-Rust & Slint SSH, SFTP, and AI operations desktop workbench"
 authors = ["FlintSSH Contributors"]
 license = "MIT"

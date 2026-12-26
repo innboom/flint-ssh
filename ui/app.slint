@@ -568,14 +568,12 @@ export component AppWindow inherits Window {
         VerticalLayout {
             TopBar {
                 sidebar-open: root.sidebar-open;
-                ai-configured: root.ai-configured;
                 update-visible: root.update-top-visible;
                 update-ready: root.update-top-ready;
                 update-badge-text: root.update-top-badge;
                 toggle-sidebar => { root.toggle-sidebar(); }
                 open-search => { root.open-quick-search(); }
                 open-settings => { root.open-settings(0); }
-                open-ai-settings => { root.open-settings(2); }
                 open-update => { root.open-update-modal(); }
                 toggle-theme => {
                     root.settings-set-theme(Theme.is-dark ? "light" : "dark");

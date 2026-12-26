@@ -5,14 +5,12 @@ import { FluxIcon, FluxIconButton } from "widgets.slint";
 
 export component TopBar inherits Rectangle {
     in property <bool> sidebar-open: true;
-    in property <bool> ai-configured: false;
     in property <bool> update-visible: false;
     in property <bool> update-ready: false;
     in property <string> update-badge-text: "";
     callback toggle-sidebar();
     callback open-search();
     callback open-settings();
-    callback open-ai-settings();
     callback open-update();
     callback toggle-theme();
 
@@ -24,7 +22,7 @@ export component TopBar inherits Rectangle {
         property <length> pill-w: clamp(220px, parent.width * 0.32, 380px);
         x: max(168px, (parent.width - self.pill-w) / 2);
         y: (parent.height - 25px) / 2;
-        width: min(self.pill-w, max(168px, parent.width - (root.update-visible ? 440px : 320px)));
+        width: min(self.pill-w, max(168px, parent.width - (root.update-visible ? 410px : 290px)));
         height: 25px;
         border-radius: 5px;
         background: qs-pill-ta.has-hover ? Theme.bg-subtle : Theme.bg-input;
@@ -161,35 +159,6 @@ export component TopBar inherits Rectangle {
                             color: root.update-ready ? Theme.success : Theme.text-primary;
                             vertical-alignment: center;
                         }
-                    }
-                }
-            }
-
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 26px;
-                    height: 25px;
-                    border-radius: 4px;
-                    background: ai-btn-ta.has-hover ? Theme.bg-hover : transparent;
-                    ai-btn-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.open-ai-settings(); }
-                    }
-                    FluxIcon {
-                        x: 6.5px;
-                        y: 6px;
-                        source: @image-url("../icons/ui/cpu.svg");
-                        icon-size: 13px;
-                        tint: ai-btn-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                    }
-                    Rectangle {
-                        x: 18px;
-                        y: 5px;
-                        width: 4.5px;
-                        height: 4.5px;
-                        border-radius: 2.5px;
-                        background: root.ai-configured ? Theme.success : Theme.text-muted;
                     }
                 }
             }
