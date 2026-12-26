@@ -698,15 +698,34 @@ pub fn on_update_download_done(
     let locale = st.locale();
     match result {
         Ok(staged_path) => {
+            if st.active_modal.as_deref() == Some("update") {
+                match crate::updater::apply_staged_update_and_restart(&staged_path) {
+                    Ok(()) => {
+                        st.update.error = None;
+                        st.update.phase = UpdatePhase::ReadyToRestart { info, staged_path };
+                        let _ = slint::quit_event_loop();
+                        return;
+                    }
+                    Err(err) => {
+                        let msg = translate_error(locale, &err);
+                        st.update.error = Some(msg.clone());
+                        st.update.phase = UpdatePhase::ReadyToRestart { info, staged_path };
+                        if let Some(app) = st.weak.upgrade() {
+                            render::sync_update_ui(&app, st);
+                        }
+                        st.show_toast(msg, true);
+                        return;
+                    }
+                }
+            }
+
             let version = info.version.clone();
             st.update.error = None;
             st.update.phase = UpdatePhase::ReadyToRestart { info, staged_path };
             if let Some(app) = st.weak.upgrade() {
                 render::sync_update_ui(&app, st);
-                if st.active_modal.as_deref() != Some("update") {
-                    let toast = trf(locale, Msg::UpdateReadyToast, &[("version", &version)]);
-                    st.show_toast(toast, false);
-                }
+                let toast = trf(locale, Msg::UpdateReadyToast, &[("version", &version)]);
+                st.show_toast(toast, false);
             }
         }
         Err(AppError::TransferCancelled) => {

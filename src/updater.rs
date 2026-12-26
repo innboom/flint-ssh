@@ -51,7 +51,7 @@ struct GithubReleaseDto {
     assets: Vec<GithubAssetDto>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct GithubAssetDto {
     name: String,
     browser_download_url: String,
@@ -73,19 +73,46 @@ pub fn releases_page_url() -> String {
     format!("https://github.com/{}/releases", github_repo())
 }
 
-/// Returns the expected release archive filename for the running OS and CPU architecture.
-pub fn expected_asset_name() -> Option<&'static str> {
+/// Returns release asset candidates in preference order for the running OS and CPU architecture.
+pub fn expected_asset_candidates() -> &'static [&'static str] {
     if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-        Some("flint-ssh-windows-x86_64.zip")
+        &["flint-ssh-windows-x86_64-setup.exe", "flint-ssh-windows-x86_64.zip"]
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        Some("flint-ssh-macos-arm64.tar.gz")
+        &["flint-ssh-macos-arm64.tar.gz"]
     } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        Some("flint-ssh-macos-x86_64.tar.gz")
+        &["flint-ssh-macos-x86_64.tar.gz"]
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some("flint-ssh-linux-x86_64.tar.gz")
+        &["flint-ssh-linux-x86_64.tar.gz"]
     } else {
-        None
+        &[]
     }
+}
+
+/// Returns the preferred release package filename for the running OS and CPU architecture.
+pub fn expected_asset_name() -> Option<&'static str> {
+    expected_asset_candidates().first().copied()
+}
+
+/// Returns `true` when `asset_name` names a standalone Windows installer executable.
+pub fn is_windows_installer_name(asset_name: &str) -> bool {
+    asset_name.trim().to_ascii_lowercase().ends_with("-setup.exe")
+}
+
+/// Returns `true` when `path` points to a staged standalone Windows installer executable.
+pub fn is_windows_installer_path(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(is_windows_installer_name)
+        .unwrap_or(false)
+}
+
+fn select_matching_asset<'a>(
+    assets: &'a [GithubAssetDto],
+    candidates: &[&str],
+) -> Option<&'a GithubAssetDto> {
+    candidates
+        .iter()
+        .find_map(|expected| assets.iter().find(|a| a.name == *expected))
 }
 
 fn expected_binary_filename() -> &'static str {
@@ -276,8 +303,7 @@ pub async fn check_latest_release() -> Result<Option<UpdateReleaseInfo>, AppErro
     }
 
     let clean_ver = dto.tag_name.trim().trim_start_matches(['v', 'V']).to_string();
-    let matched_asset = expected_asset_name()
-        .and_then(|expected| dto.assets.iter().find(|a| a.name == expected));
+    let matched_asset = select_matching_asset(&dto.assets, expected_asset_candidates());
 
     Ok(Some(UpdateReleaseInfo {
         version: clean_ver.clone(),
@@ -297,8 +323,8 @@ pub async fn check_latest_release() -> Result<Option<UpdateReleaseInfo>, AppErro
     }))
 }
 
-/// Streams the release archive, verifies its SHA-256 digest when provided by GitHub,
-/// extracts it, and returns the path to the staged executable.
+/// Streams the release package (Windows installer or Unix/legacy archive), verifies its
+/// SHA-256 digest when provided by GitHub, and returns the path to the staged installer or binary.
 pub async fn download_and_stage_update<F>(
     info: UpdateReleaseInfo,
     cancel_token: CancellationToken,
@@ -389,6 +415,16 @@ where
                     "SHA-256 checksum mismatch on downloaded update package".into(),
                 ));
             }
+        }
+
+        if is_windows_installer_name(asset_name) {
+            let meta = tokio::fs::metadata(&archive_path).await?;
+            if meta.len() < MIN_VALID_BINARY_BYTES {
+                return Err(AppError::InvalidInput(
+                    "Downloaded update installer is unexpectedly small or incomplete".into(),
+                ));
+            }
+            return Ok(archive_path);
         }
 
         let extract_dir = staging_dir.join("extracted");
@@ -499,13 +535,34 @@ fn find_extracted_binary(dir: &Path, bin_name: &str) -> Result<PathBuf, AppError
     )))
 }
 
-/// Replaces the running executable with `staged_binary` and spawns the updated app.
-pub fn apply_staged_update_and_restart(staged_binary: &Path) -> Result<(), AppError> {
-    if !staged_binary.is_file() {
+/// Applies `staged_artifact` — launching a standalone Windows installer silently with
+/// auto-relaunch, or replacing the running executable in place — and hands off execution.
+pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), AppError> {
+    if !staged_artifact.is_file() {
         return Err(AppError::InvalidInput(
-            "Staged update binary no longer exists".into(),
+            "Staged update package no longer exists".into(),
         ));
     }
+
+    #[cfg(windows)]
+    if is_windows_installer_path(staged_artifact) {
+        use std::process::Stdio;
+        std::process::Command::new(staged_artifact)
+            .args([
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
+                "/NORESTART",
+                "/CLOSEAPPLICATIONS",
+                "/FORCECLOSEAPPLICATIONS",
+                "/AUTOSTART",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        return Ok(());
+    }
+
     let current_exe = std::env::current_exe()?;
 
     #[cfg(windows)]
@@ -515,7 +572,7 @@ pub fn apply_staged_update_and_restart(staged_binary: &Path) -> Result<(), AppEr
 
         // Primary path: Windows NTFS allows renaming a running `.exe` in place!
         if std::fs::rename(&current_exe, &old_exe).is_ok() {
-            match std::fs::copy(staged_binary, &current_exe) {
+            match std::fs::copy(staged_artifact, &current_exe) {
                 Ok(_) => {
                     std::process::Command::new(&current_exe).spawn()?;
                     return Ok(());
@@ -531,7 +588,7 @@ pub fn apply_staged_update_and_restart(staged_binary: &Path) -> Result<(), AppEr
         // Fallback helper batch script if direct rename was blocked
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let script_path = staged_binary
+        let script_path = staged_artifact
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join("apply_update.cmd");
@@ -546,7 +603,7 @@ pub fn apply_staged_update_and_restart(staged_binary: &Path) -> Result<(), AppEr
              :replace\r\n\
              move /Y \"{}\" \"{}\" >NUL\r\n\
              start \"\" \"{}\"\r\n",
-            staged_binary.to_string_lossy(),
+            staged_artifact.to_string_lossy(),
             current_exe.to_string_lossy(),
             current_exe.to_string_lossy()
         );
@@ -563,7 +620,7 @@ pub fn apply_staged_update_and_restart(staged_binary: &Path) -> Result<(), AppEr
         use std::os::unix::fs::PermissionsExt;
         let new_exe = current_exe.with_extension("new");
         let _ = std::fs::remove_file(&new_exe);
-        std::fs::copy(staged_binary, &new_exe)?;
+        std::fs::copy(staged_artifact, &new_exe)?;
         std::fs::set_permissions(&new_exe, std::fs::Permissions::from_mode(0o755))?;
         std::fs::rename(&new_exe, &current_exe)?;
         std::process::Command::new(&current_exe).spawn()?;
@@ -649,5 +706,49 @@ mod tests {
             Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         );
         assert!(parse_sha256_digest(Some("sha256:short")).is_none());
+    }
+
+    #[test]
+    fn recognizes_and_prefers_windows_installer_assets() {
+        assert!(is_windows_installer_name("flint-ssh-windows-x86_64-setup.exe"));
+        assert!(is_windows_installer_name("Flint-SSH-Windows-x86_64-Setup.EXE"));
+        assert!(!is_windows_installer_name("flint-ssh-windows-x86_64.zip"));
+        assert!(!is_windows_installer_name("flint-ssh-linux-x86_64.tar.gz"));
+
+        if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            assert_eq!(
+                expected_asset_name(),
+                Some("flint-ssh-windows-x86_64-setup.exe")
+            );
+        }
+
+        let assets = vec![
+            GithubAssetDto {
+                name: "flint-ssh-windows-x86_64.zip".to_string(),
+                browser_download_url: "https://github.com/innboom/flint-ssh/releases/download/v0.1.2/flint-ssh-windows-x86_64.zip".to_string(),
+                size: 10,
+                digest: None,
+            },
+            GithubAssetDto {
+                name: "flint-ssh-windows-x86_64-setup.exe".to_string(),
+                browser_download_url: "https://github.com/innboom/flint-ssh/releases/download/v0.1.2/flint-ssh-windows-x86_64-setup.exe".to_string(),
+                size: 20,
+                digest: None,
+            },
+        ];
+        let matched = select_matching_asset(
+            &assets,
+            &["flint-ssh-windows-x86_64-setup.exe", "flint-ssh-windows-x86_64.zip"],
+        )
+        .unwrap();
+        assert_eq!(matched.name, "flint-ssh-windows-x86_64-setup.exe");
+
+        let zip_only = vec![assets[0].clone()];
+        let fallback = select_matching_asset(
+            &zip_only,
+            &["flint-ssh-windows-x86_64-setup.exe", "flint-ssh-windows-x86_64.zip"],
+        )
+        .unwrap();
+        assert_eq!(fallback.name, "flint-ssh-windows-x86_64.zip");
     }
 }

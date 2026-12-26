@@ -21,7 +21,7 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: flint-ssh-windows-x86_64.zip
+            artifact: flint-ssh-windows-x86_64-setup.exe
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: flint-ssh-linux-x86_64.tar.gz
@@ -76,11 +76,37 @@ jobs:
       - name: Build release binary
         run: cargo build --release --target ${{ matrix.target }}
 
-      - name: Package Windows archive
+      - name: Package Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path "target/${{ matrix.target }}/release/flint-ssh.exe", "LICENSE", "README.md", "README.zh-CN.md" -DestinationPath "${{ matrix.artifact }}"
+          $findIscc = {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            foreach ($candidate in @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+              "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe"
+            )) {
+              if ($candidate -and (Test-Path $candidate)) { return $candidate }
+            }
+            return $null
+          }
+          $iscc = & $findIscc
+          if (-not $iscc) {
+            choco install innosetup -y
+            $iscc = & $findIscc
+          }
+          if (-not $iscc) {
+            throw "Inno Setup compiler (ISCC.exe) not found after installation"
+          }
+          $repo = (Get-Location).Path
+          $tag = $env:GITHUB_REF_NAME
+          $ver = if ($tag -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.1.0" }
+          New-Item -ItemType Directory -Force -Path "$repo\dist" | Out-Null
+          & $iscc "/DAppVersion=$ver" "/DSourceExe=$repo\target\${{ matrix.target }}\release\flint-ssh.exe" "/DOutputDir=$repo\dist" "$repo\packaging\windows\flint-ssh.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item -Force "$repo\dist\flint-ssh-windows-x86_64-setup.exe" "$repo\${{ matrix.artifact }}"
 
       - name: Package Unix archive
         if: runner.os != 'Windows'
@@ -89,8 +115,29 @@ jobs:
           chmod +x flint-ssh
           tar -czf "${{ matrix.artifact }}" flint-ssh LICENSE README.md README.zh-CN.md
 
-      - name: Upload to GitHub Release
+      - name: Upload release asset artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-asset-${{ matrix.target }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release assets
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify collected assets
+        run: ls -lh release-assets
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact }}
+          files: release-assets/*
           generate_release_notes: true
