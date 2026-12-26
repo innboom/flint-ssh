@@ -39,14 +39,10 @@ jobs:
             target: aarch64-unknown-linux-gnu
             linux_arch: arm64
             deb_arch: arm64
-          - label: macos-arm64
+          - label: macos-universal
             os: macos-latest
-            target: aarch64-apple-darwin
-            macos_artifact: flint-ssh-macos-arm64.dmg
-          - label: macos-x86_64
-            os: macos-latest
-            target: x86_64-apple-darwin
-            macos_artifact: flint-ssh-macos-x86_64.dmg
+            target: "aarch64-apple-darwin,x86_64-apple-darwin"
+            cache_key: macos-universal
 
     steps:
       - uses: actions/checkout@v4
@@ -107,10 +103,27 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.cache_key || matrix.target }}
 
       - name: Build release binary
+        if: runner.os != 'macOS'
         run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Build and package macOS DMG installers (ARM64 + x86_64)
+        if: runner.os == 'macOS'
+        run: |
+          VER="$(printf '%s' "$GITHUB_REF_NAME" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          [ -n "$VER" ] || VER="0.1.4"
+          cargo build --release --target aarch64-apple-darwin
+          sh packaging/macos/package-dmg.sh \
+            "target/aarch64-apple-darwin/release/flint-ssh" \
+            "$VER" \
+            "release-out/flint-ssh-macos-arm64.dmg"
+          cargo build --release --target x86_64-apple-darwin
+          sh packaging/macos/package-dmg.sh \
+            "target/x86_64-apple-darwin/release/flint-ssh" \
+            "$VER" \
+            "release-out/flint-ssh-macos-x86_64.dmg"
 
       - name: Package Windows installer
         if: runner.os == 'Windows'
@@ -142,7 +155,7 @@ jobs:
           }
           $repo = (Get-Location).Path
           $tag = $env:GITHUB_REF_NAME
-          $ver = if ($tag -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.1.3" }
+          $ver = if ($tag -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.1.4" }
           New-Item -ItemType Directory -Force -Path "$repo\release-out" | Out-Null
           & $iscc `
             "/DAppVersion=$ver" `
@@ -153,21 +166,11 @@ jobs:
             "$repo\packaging\windows\flint-ssh.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Package macOS DMG installer
-        if: runner.os == 'macOS'
-        run: |
-          VER="$(printf '%s' "$GITHUB_REF_NAME" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
-          [ -n "$VER" ] || VER="0.1.3"
-          sh packaging/macos/package-dmg.sh \
-            "target/${{ matrix.target }}/release/flint-ssh" \
-            "$VER" \
-            "release-out/${{ matrix.macos_artifact }}"
-
       - name: Package Linux installers (.run + .deb)
         if: runner.os == 'Linux'
         run: |
           VER="$(printf '%s' "$GITHUB_REF_NAME" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
-          [ -n "$VER" ] || VER="0.1.3"
+          [ -n "$VER" ] || VER="0.1.4"
           sh packaging/linux/package-linux.sh \
             "target/${{ matrix.target }}/release/flint-ssh" \
             "$VER" \
@@ -178,7 +181,7 @@ jobs:
       - name: Upload release asset artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-assets-${{ matrix.target }}
+          name: release-assets-${{ matrix.label }}
           path: release-out/*
           if-no-files-found: error
 

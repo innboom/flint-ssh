@@ -2,7 +2,7 @@
 ; Compiled in CI with ISCC.exe using /DAppVersion=<ver> /DSourceExe=<path> /DOutputDir=<dir> /DOutputBaseFilename=<name> /DArchMode=<x64compatible|arm64>
 
 #ifndef AppVersion
-  #define AppVersion "0.1.3"
+  #define AppVersion "0.1.4"
 #endif
 
 #ifndef SourceExe
