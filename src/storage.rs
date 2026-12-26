@@ -462,6 +462,17 @@ impl Storage {
         Ok(settings)
     }
 
+    pub fn set_auto_check_updates(&self, enabled: bool) -> Result<AppSettings, AppError> {
+        let _guard = self.settings_lock.lock().unwrap();
+        let settings = AppSettings {
+            auto_check_updates: enabled,
+            ..read_settings(&self.settings_path())?
+        }
+        .sanitized();
+        write_json_atomic(&self.settings_path(), &settings)?;
+        Ok(settings)
+    }
+
     pub fn list_custom_commands(&self) -> Result<Vec<CustomCommand>, AppError> {
         let _guard = self.commands_lock.lock().unwrap();
         read_json_list(&self.custom_commands_path())

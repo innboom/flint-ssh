@@ -389,6 +389,10 @@ impl AppBackend {
         self.storage.set_terminal_settings(terminal)
     }
 
+    pub fn set_auto_check_updates(&self, enabled: bool) -> Result<AppSettings, AppError> {
+        self.storage.set_auto_check_updates(enabled)
+    }
+
     pub fn ai_get_config(&self) -> Result<AiConfig, AppError> {
         self.ai.config(&self.storage)
     }

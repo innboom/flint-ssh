@@ -824,6 +824,7 @@ mod tests {
             theme: "light".into(),
             locale: Some("en-US".into()),
             ai_permission: "smart".into(),
+            auto_check_updates: true,
             terminal: TerminalSettings::default(),
         })
         .unwrap();

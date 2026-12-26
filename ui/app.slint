@@ -17,6 +17,7 @@ import {
     SettingsModal,
     TextPromptModal,
     ToastOverlay,
+    UpdateModal,
 } from "modals_settings.slint";
 import { FileEditorModal, SftpPane } from "sftp.slint";
 import { Sidebar, TopBar } from "sidebar.slint";
@@ -70,6 +71,26 @@ export component AppWindow inherits Window {
     // Toast
     in property <string> toast-message: "";
     in property <bool> toast-is-error: false;
+
+    // Software Update State
+    in property <bool> update-top-visible: false;
+    in property <bool> update-top-ready: false;
+    in property <string> update-top-badge: "";
+    in property <bool> settings-auto-check-updates: true;
+    in property <string> update-current-version-label: "";
+    in property <string> update-status-hint: "";
+    in property <bool> update-checking: false;
+    in property <bool> update-has-new: false;
+    in property <string> update-action-label: "";
+    in property <string> update-modal-title: "";
+    in property <string> update-modal-badge: "";
+    in property <string> update-modal-notes: "";
+    in property <string> update-modal-phase: "available";
+    in property <bool> update-modal-has-asset: true;
+    in property <string> update-modal-asset-size: "";
+    in property <int> update-modal-progress-pct: 0;
+    in property <string> update-modal-progress-label: "";
+    in property <string> update-modal-error: "";
 
     // Sidebar / Projects / Counts
     in property <[SlintProjectItem]> projects;
@@ -463,6 +484,14 @@ export component AppWindow inherits Window {
     callback backup-change-import-file();
     callback backup-submit();
 
+    callback open-update-modal();
+    callback settings-set-auto-check-updates(enabled: bool);
+    callback update-check-or-open();
+    callback update-start-download();
+    callback update-cancel-download();
+    callback update-restart-and-apply();
+    callback update-open-release-page();
+
     callback confirm-cancel();
     callback confirm-ok();
     callback text-prompt-cancel();
@@ -540,10 +569,14 @@ export component AppWindow inherits Window {
             TopBar {
                 sidebar-open: root.sidebar-open;
                 ai-configured: root.ai-configured;
+                update-visible: root.update-top-visible;
+                update-ready: root.update-top-ready;
+                update-badge-text: root.update-top-badge;
                 toggle-sidebar => { root.toggle-sidebar(); }
                 open-search => { root.open-quick-search(); }
                 open-settings => { root.open-settings(0); }
                 open-ai-settings => { root.open-settings(2); }
+                open-update => { root.open-update-modal(); }
                 toggle-theme => {
                     root.settings-set-theme(Theme.is-dark ? "light" : "dark");
                 }
@@ -969,6 +1002,12 @@ export component AppWindow inherits Window {
         ai-error: root.ai-set-error;
         ai-saved-hint: root.ai-set-saved-hint;
         known-hosts: root.known-hosts;
+        auto-check-updates: root.settings-auto-check-updates;
+        current-version-label: root.update-current-version-label;
+        update-status-hint: root.update-status-hint;
+        update-checking: root.update-checking;
+        update-has-new: root.update-has-new;
+        update-action-label: root.update-action-label;
 
         close => { root.close-modal(); }
         set-theme(t) => { root.settings-set-theme(t); }
@@ -976,6 +1015,8 @@ export component AppWindow inherits Window {
         toggle-preview-local(loc) => { root.settings-toggle-preview-local(loc); }
         open-backup-export => { root.lib-open-export(); }
         open-backup-import => { root.lib-open-import(); }
+        set-auto-check-updates(en) => { root.settings-set-auto-check-updates(en); }
+        check-or-open-update => { root.update-check-or-open(); }
         set-term-font(id) => { root.settings-set-term-font(id); }
         change-term-font-size(d) => { root.settings-change-term-font-size(d); }
         set-term-scheme(id) => { root.settings-set-term-scheme(id); }
@@ -1014,6 +1055,23 @@ export component AppWindow inherits Window {
         close => { root.close-modal(); }
         change-import-file => { root.backup-change-import-file(); }
         submit => { root.backup-submit(); }
+    }
+
+    if root.active-modal == "update": UpdateModal {
+        title: root.update-modal-title;
+        version-badge: root.update-modal-badge;
+        release-notes: root.update-modal-notes;
+        phase: root.update-modal-phase;
+        has-binary-asset: root.update-modal-has-asset;
+        asset-size-label: root.update-modal-asset-size;
+        progress-pct: root.update-modal-progress-pct;
+        progress-label: root.update-modal-progress-label;
+        error-text: root.update-modal-error;
+        close => { root.close-modal(); }
+        start-download => { root.update-start-download(); }
+        cancel-download => { root.update-cancel-download(); }
+        restart-and-apply => { root.update-restart-and-apply(); }
+        open-release-page => { root.update-open-release-page(); }
     }
 
     editor-modal := FileEditorModal {

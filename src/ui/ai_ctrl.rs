@@ -960,10 +960,12 @@ pub fn bind(app: &AppWindow, state: &Rc<RefCell<UiState>>) {
     {
         let st = state.clone();
         app.on_open_link(move |url| {
-            copy_to_clipboard(url.as_str());
-            let mut s = st.borrow_mut();
-            let msg = tr(s.locale(), Msg::TerminalCopied).to_string();
-            s.show_toast(format!("{msg}: {url}"), false);
+            if crate::updater::open_https_url_in_browser(url.as_str()).is_err() {
+                copy_to_clipboard(url.as_str());
+                let mut s = st.borrow_mut();
+                let msg = tr(s.locale(), Msg::TerminalCopied).to_string();
+                s.show_toast(format!("{msg}: {url}"), false);
+            }
         });
     }
 }

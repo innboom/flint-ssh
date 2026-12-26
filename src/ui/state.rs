@@ -20,6 +20,7 @@ use crate::ssh::sftp::SftpDirListing;
 use crate::terminal::TerminalEmulator;
 use crate::theme::AppThemeMode;
 use crate::ui::{ai_ctrl, modals_ctrl, render, sftp_ctrl, terminal_ctrl};
+use crate::updater::UpdateReleaseInfo;
 
 slint::include_modules!();
 
@@ -194,6 +195,41 @@ pub enum BackupMode {
     Import { file_path: String, preview: BackupPreview },
 }
 
+#[derive(Debug, Clone)]
+pub enum UpdatePhase {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(UpdateReleaseInfo),
+    Downloading {
+        info: UpdateReleaseInfo,
+        downloaded: u64,
+        total: u64,
+        cancel: tokio_util::sync::CancellationToken,
+    },
+    ReadyToRestart {
+        info: UpdateReleaseInfo,
+        staged_path: std::path::PathBuf,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct UpdateUiState {
+    pub phase: UpdatePhase,
+    pub error: Option<String>,
+    pub check_nonce: u64,
+}
+
+impl Default for UpdateUiState {
+    fn default() -> Self {
+        Self {
+            phase: UpdatePhase::Idle,
+            error: None,
+            check_nonce: 0,
+        }
+    }
+}
+
 pub struct UiState {
     pub backend: Arc<AppBackend>,
     pub rt: Arc<Runtime>,
@@ -256,6 +292,7 @@ pub struct UiState {
     pub ai_set_selected_provider: String,
     pub ai_set_fetched_models: Vec<String>,
     pub backup_mode: Option<BackupMode>,
+    pub update: UpdateUiState,
     pub confirm_state: Option<ConfirmAction>,
     pub text_prompt_state: Option<TextPromptAction>,
     pub toast_nonce: u64,
@@ -388,6 +425,19 @@ pub enum UiMsg {
     },
     BackupExportDone(Result<BackupExportResult, AppError>),
     BackupImportDone(Result<BackupImportResult, AppError>),
+    UpdateCheckDone {
+        nonce: u64,
+        silent: bool,
+        result: Result<Option<UpdateReleaseInfo>, AppError>,
+    },
+    UpdateDownloadProgress {
+        downloaded: u64,
+        total: u64,
+    },
+    UpdateDownloadDone {
+        info: UpdateReleaseInfo,
+        result: Result<std::path::PathBuf, AppError>,
+    },
     ChatLoaded {
         project_id: String,
         chat: ChatSession,
@@ -465,6 +515,8 @@ impl UiState {
 }
 
 pub fn run() {
+    crate::updater::cleanup_previous_update_artifacts();
+
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -556,6 +608,7 @@ pub fn run() {
         ai_set_selected_provider: "deepseek".to_string(),
         ai_set_fetched_models: Vec::new(),
         backup_mode: None,
+        update: UpdateUiState::default(),
         confirm_state: None,
         text_prompt_state: None,
         toast_nonce: 0,
@@ -575,6 +628,14 @@ pub fn run() {
     ai_ctrl::bind(&app, &state);
     sftp_ctrl::bind(&app, &state);
     modals_ctrl::bind(&app, &state);
+
+    // Silent background update check 3s after launch when enabled
+    {
+        let mut st = state.borrow_mut();
+        if st.settings.auto_check_updates {
+            modals_ctrl::spawn_update_check(&mut st, true, std::time::Duration::from_secs(3));
+        }
+    }
 
     // Pump async messages + periodic terminal redraw/cursor blink via 33ms Slint timer
     let timer_state = state.clone();
@@ -865,6 +926,17 @@ fn handle_ui_msg(st: &mut UiState, msg: UiMsg) {
         }
         UiMsg::BackupExportDone(result) => modals_ctrl::on_backup_export_done(st, result),
         UiMsg::BackupImportDone(result) => modals_ctrl::on_backup_import_done(st, result),
+        UiMsg::UpdateCheckDone {
+            nonce,
+            silent,
+            result,
+        } => modals_ctrl::on_update_check_done(st, nonce, silent, result),
+        UiMsg::UpdateDownloadProgress { downloaded, total } => {
+            modals_ctrl::on_update_download_progress(st, downloaded, total)
+        }
+        UiMsg::UpdateDownloadDone { info, result } => {
+            modals_ctrl::on_update_download_done(st, info, result)
+        }
         UiMsg::ChatLoaded { project_id, chat } => {
             if st.active_project_id.as_deref() == Some(project_id.as_str()) {
                 let msgs = crate::ai_presets::normalize_chat_messages(&chat.messages);

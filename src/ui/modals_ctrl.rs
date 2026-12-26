@@ -21,9 +21,10 @@ use crate::terminal::TerminalEmulator;
 use crate::ui::render;
 use crate::ui::state::{
     AppWindow, BackupMode, ConfirmAction, ConnModalData, ConnModalMode, HostKeyPromptData,
-    SessionTabState, TerminalTabState, TextPromptAction, UiMsg, UiState,
+    SessionTabState, TerminalTabState, TextPromptAction, UiMsg, UiState, UpdatePhase,
 };
 use crate::ui::{sftp_ctrl, terminal_ctrl};
+use crate::updater::UpdateReleaseInfo;
 
 fn clone_connect_req(req: &ConnectRequest) -> ConnectRequest {
     ConnectRequest {
@@ -584,6 +585,147 @@ pub fn refresh_port_forwards(st: &mut UiState, session_id: String) {
         let _ = tx.send(UiMsg::ForwardsListed { session_id, list });
         let _ = slint::invoke_from_event_loop(|| {});
     });
+}
+
+pub fn spawn_update_check(st: &mut UiState, silent: bool, delay: std::time::Duration) {
+    if matches!(
+        st.update.phase,
+        UpdatePhase::Checking | UpdatePhase::Downloading { .. } | UpdatePhase::ReadyToRestart { .. }
+    ) {
+        return;
+    }
+    st.update.check_nonce += 1;
+    let nonce = st.update.check_nonce;
+    st.update.error = None;
+    if !silent {
+        st.update.phase = UpdatePhase::Checking;
+        if let Some(app) = st.weak.upgrade() {
+            render::sync_update_ui(&app, st);
+        }
+    }
+
+    let tx = st.ui_tx.clone();
+    st.rt.spawn(async move {
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        let result = crate::updater::check_latest_release().await;
+        let _ = tx.send(UiMsg::UpdateCheckDone {
+            nonce,
+            silent,
+            result,
+        });
+        let _ = slint::invoke_from_event_loop(|| {});
+    });
+}
+
+pub fn on_update_check_done(
+    st: &mut UiState,
+    nonce: u64,
+    silent: bool,
+    result: Result<Option<UpdateReleaseInfo>, AppError>,
+) {
+    if st.update.check_nonce != nonce {
+        return;
+    }
+    if matches!(
+        st.update.phase,
+        UpdatePhase::Downloading { .. } | UpdatePhase::ReadyToRestart { .. }
+    ) {
+        return;
+    }
+
+    let locale = st.locale();
+    match result {
+        Ok(Some(info)) => {
+            st.update.error = None;
+            st.update.phase = UpdatePhase::Available(info);
+            if let Some(app) = st.weak.upgrade() {
+                render::sync_update_ui(&app, st);
+                // When user explicitly clicked "Check for updates", open UpdateModal directly
+                if !silent {
+                    open_modal(&app, st, "update");
+                }
+            }
+        }
+        Ok(None) => {
+            st.update.error = None;
+            st.update.phase = if silent {
+                UpdatePhase::Idle
+            } else {
+                UpdatePhase::UpToDate
+            };
+            if let Some(app) = st.weak.upgrade() {
+                render::sync_update_ui(&app, st);
+            }
+        }
+        Err(err) => {
+            if silent {
+                st.update.phase = UpdatePhase::Idle;
+            } else {
+                let msg = translate_error(locale, &err);
+                st.update.phase = UpdatePhase::Idle;
+                st.update.error = Some(msg.clone());
+                st.show_toast(msg, true);
+            }
+            if let Some(app) = st.weak.upgrade() {
+                render::sync_update_ui(&app, st);
+            }
+        }
+    }
+}
+
+pub fn on_update_download_progress(st: &mut UiState, downloaded: u64, total: u64) {
+    if let UpdatePhase::Downloading {
+        downloaded: dl_ref,
+        total: tot_ref,
+        ..
+    } = &mut st.update.phase
+    {
+        *dl_ref = downloaded;
+        *tot_ref = total;
+        if let Some(app) = st.weak.upgrade() {
+            render::sync_update_ui(&app, st);
+        }
+    }
+}
+
+pub fn on_update_download_done(
+    st: &mut UiState,
+    info: UpdateReleaseInfo,
+    result: Result<std::path::PathBuf, AppError>,
+) {
+    let locale = st.locale();
+    match result {
+        Ok(staged_path) => {
+            let version = info.version.clone();
+            st.update.error = None;
+            st.update.phase = UpdatePhase::ReadyToRestart { info, staged_path };
+            if let Some(app) = st.weak.upgrade() {
+                render::sync_update_ui(&app, st);
+                if st.active_modal.as_deref() != Some("update") {
+                    let toast = trf(locale, Msg::UpdateReadyToast, &[("version", &version)]);
+                    st.show_toast(toast, false);
+                }
+            }
+        }
+        Err(AppError::TransferCancelled) => {
+            st.update.error = None;
+            st.update.phase = UpdatePhase::Available(info);
+            if let Some(app) = st.weak.upgrade() {
+                render::sync_update_ui(&app, st);
+            }
+        }
+        Err(err) => {
+            let msg = translate_error(locale, &err);
+            st.update.error = Some(msg.clone());
+            st.update.phase = UpdatePhase::Available(info);
+            if let Some(app) = st.weak.upgrade() {
+                render::sync_update_ui(&app, st);
+            }
+            st.show_toast(msg, true);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2711,6 +2853,153 @@ pub fn bind(app: &AppWindow, state: &Rc<RefCell<UiState>>) {
             s.toast_nonce += 1;
             if let Some(app) = weak.upgrade() {
                 app.set_toast_message("".into());
+            }
+        });
+    }
+
+    // Software Update Callbacks
+    {
+        let st = state.clone();
+        let weak = app.as_weak();
+        app.on_open_update_modal(move || {
+            let mut s = st.borrow_mut();
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            render::sync_update_ui(&app, &s);
+            open_modal(&app, &mut s, "update");
+        });
+    }
+    {
+        let st = state.clone();
+        let weak = app.as_weak();
+        app.on_settings_set_auto_check_updates(move |enabled| {
+            let mut s = st.borrow_mut();
+            let locale = s.locale();
+            match s.backend.set_auto_check_updates(enabled) {
+                Ok(settings) => {
+                    s.settings = settings;
+                    if let Some(app) = weak.upgrade() {
+                        render::sync_update_ui(&app, &s);
+                    }
+                }
+                Err(err) => {
+                    s.show_toast(translate_error(locale, &err), true);
+                }
+            }
+        });
+    }
+    {
+        let st = state.clone();
+        let weak = app.as_weak();
+        app.on_update_check_or_open(move || {
+            let mut s = st.borrow_mut();
+            match &s.update.phase {
+                UpdatePhase::Available(_)
+                | UpdatePhase::Downloading { .. }
+                | UpdatePhase::ReadyToRestart { .. } => {
+                    if let Some(app) = weak.upgrade() {
+                        render::sync_update_ui(&app, &s);
+                        open_modal(&app, &mut s, "update");
+                    }
+                }
+                UpdatePhase::Idle | UpdatePhase::UpToDate => {
+                    spawn_update_check(&mut s, false, std::time::Duration::ZERO);
+                }
+                UpdatePhase::Checking => {}
+            }
+        });
+    }
+    {
+        let st = state.clone();
+        let weak = app.as_weak();
+        app.on_update_start_download(move || {
+            let mut s = st.borrow_mut();
+            let UpdatePhase::Available(info) = s.update.phase.clone() else {
+                return;
+            };
+            let token = tokio_util::sync::CancellationToken::new();
+            s.update.error = None;
+            s.update.phase = UpdatePhase::Downloading {
+                info: info.clone(),
+                downloaded: 0,
+                total: info.asset_size,
+                cancel: token.clone(),
+            };
+            if let Some(app) = weak.upgrade() {
+                render::sync_update_ui(&app, &s);
+            }
+
+            let tx = s.ui_tx.clone();
+            let tx_prog = tx.clone();
+            s.rt.spawn(async move {
+                let result = crate::updater::download_and_stage_update(
+                    info.clone(),
+                    token,
+                    move |downloaded, total| {
+                        let _ = tx_prog.send(UiMsg::UpdateDownloadProgress { downloaded, total });
+                        let _ = slint::invoke_from_event_loop(|| {});
+                    },
+                )
+                .await;
+                let _ = tx.send(UiMsg::UpdateDownloadDone { info, result });
+                let _ = slint::invoke_from_event_loop(|| {});
+            });
+        });
+    }
+    {
+        let st = state.clone();
+        let weak = app.as_weak();
+        app.on_update_cancel_download(move || {
+            let mut s = st.borrow_mut();
+            if let UpdatePhase::Downloading { info, cancel, .. } = s.update.phase.clone() {
+                cancel.cancel();
+                s.update.error = None;
+                s.update.phase = UpdatePhase::Available(info);
+                if let Some(app) = weak.upgrade() {
+                    render::sync_update_ui(&app, &s);
+                }
+            }
+        });
+    }
+    {
+        let st = state.clone();
+        let weak = app.as_weak();
+        app.on_update_restart_and_apply(move || {
+            let mut s = st.borrow_mut();
+            let locale = s.locale();
+            let UpdatePhase::ReadyToRestart { staged_path, .. } = s.update.phase.clone() else {
+                return;
+            };
+            match crate::updater::apply_staged_update_and_restart(&staged_path) {
+                Ok(()) => {
+                    let _ = slint::quit_event_loop();
+                }
+                Err(err) => {
+                    let msg = translate_error(locale, &err);
+                    s.update.error = Some(msg.clone());
+                    if let Some(app) = weak.upgrade() {
+                        render::sync_update_ui(&app, &s);
+                    }
+                    s.show_toast(msg, true);
+                }
+            }
+        });
+    }
+    {
+        let st = state.clone();
+        app.on_update_open_release_page(move || {
+            let mut s = st.borrow_mut();
+            let url = match &s.update.phase {
+                UpdatePhase::Available(info)
+                | UpdatePhase::Downloading { info, .. }
+                | UpdatePhase::ReadyToRestart { info, .. } => info.html_url.clone(),
+                _ => crate::updater::releases_page_url(),
+            };
+            if crate::updater::open_https_url_in_browser(&url).is_err() {
+                terminal_ctrl::copy_to_clipboard(&url);
+                let msg = format!("{}: {url}", tr(s.locale(), Msg::TerminalCopied));
+                s.show_toast(msg, false);
             }
         });
     }

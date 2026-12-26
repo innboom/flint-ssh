@@ -366,6 +366,8 @@ pub struct AppSettings {
     /// or `auto` (everything runs automatically).
     #[serde(default = "default_ai_permission")]
     pub ai_permission: String,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     #[serde(default)]
     pub terminal: TerminalSettings,
 }
@@ -380,6 +382,7 @@ impl Default for AppSettings {
             theme: "dark".to_string(),
             locale: None,
             ai_permission: default_ai_permission(),
+            auto_check_updates: true,
             terminal: TerminalSettings::default(),
         }
     }

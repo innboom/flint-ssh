@@ -564,12 +564,22 @@ export component SettingsModal inherits Rectangle {
     // Known hosts state
     in property <[SlintKnownHostItem]> known-hosts;
 
+    // Software Update state
+    in property <bool> auto-check-updates: true;
+    in property <string> current-version-label: "";
+    in property <string> update-status-hint: "";
+    in property <bool> update-checking: false;
+    in property <bool> update-has-new: false;
+    in property <string> update-action-label: "";
+
     callback close();
     callback set-theme(theme: string);
     callback set-locale(locale: string);
     callback toggle-preview-local(local: bool);
     callback open-backup-export();
     callback open-backup-import();
+    callback set-auto-check-updates(enabled: bool);
+    callback check-or-open-update();
 
     callback set-term-font(id: string);
     callback change-term-font-size(delta: int);
@@ -834,6 +844,74 @@ export component SettingsModal inherits Rectangle {
                                         has-icon: true;
                                         icon: @image-url("../icons/ui/file-up.svg");
                                         clicked => { root.open-backup-import(); }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            // Software Update
+                            VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text {
+                                        text: L.settings-general-update;
+                                        font-family: Theme.font-ui;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                    if root.current-version-label != "": Rectangle {
+                                        height: 19px;
+                                        border-radius: 4px;
+                                        background: Theme.bg-subtle;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding-left: 6px;
+                                            padding-right: 6px;
+                                            Text {
+                                                text: root.current-version-label;
+                                                font-family: Theme.font-mono;
+                                                font-size: 10.5px;
+                                                color: Theme.text-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: L.settings-general-update-desc;
+                                    font-family: Theme.font-ui;
+                                    font-size: 12px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                                FluxCheckbox {
+                                    checked: root.auto-check-updates;
+                                    label: L.settings-general-auto-update;
+                                    toggled(v) => { root.set-auto-check-updates(v); }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+                                    FluxButton {
+                                        label: root.update-checking ? L.update-checking : root.update-action-label;
+                                        variant: root.update-has-new ? "primary" : "secondary";
+                                        enabled: !root.update-checking;
+                                        has-icon: true;
+                                        icon: @image-url("../icons/ui/refresh-cw.svg");
+                                        clicked => { root.check-or-open-update(); }
+                                    }
+                                    if root.update-status-hint != "": Text {
+                                        text: root.update-status-hint;
+                                        font-family: Theme.font-ui;
+                                        font-size: 11.5px;
+                                        color: root.update-has-new ? Theme.success : Theme.text-muted;
+                                        vertical-alignment: center;
                                     }
                                 }
                             }
@@ -2198,6 +2276,229 @@ export component ToastOverlay inherits Rectangle {
                 icon-size: 12.5px;
                 btn-size: 22px;
                 clicked => { root.dismiss(); }
+            }
+        }
+    }
+}
+
+export component UpdateModal inherits Rectangle {
+    in property <string> title: "";
+    in property <string> version-badge: "";
+    in property <string> release-notes: "";
+    in property <string> phase: "available"; // "available" | "downloading" | "ready"
+    in property <bool> has-binary-asset: true;
+    in property <string> asset-size-label: "";
+    in property <int> progress-pct: 0;
+    in property <string> progress-label: "";
+    in property <string> error-text: "";
+
+    callback close();
+    callback start-download();
+    callback cancel-download();
+    callback restart-and-apply();
+    callback open-release-page();
+
+    ModalBackdrop { close-requested => { root.close(); } }
+
+    Rectangle {
+        width: min(500px, parent.width - 36px);
+        height: min(460px, parent.height - 48px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Theme.bg-panel;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000078;
+        clip: true;
+
+        TouchArea {}
+
+        VerticalLayout {
+            ModalHeader {
+                title: root.title;
+                badge-text: root.version-badge;
+                close-clicked => { root.close(); }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 16px;
+                spacing: 10px;
+
+                if root.error-text != "": FluxBanner {
+                    text: root.error-text;
+                    kind: "error";
+                }
+
+                if root.phase == "ready": FluxBanner {
+                    text: L.update-ready-status;
+                    kind: "info";
+                }
+
+                HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: L.update-modal-notes-label;
+                        font-family: Theme.font-ui;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                    if root.asset-size-label != "": Text {
+                        text: root.asset-size-label;
+                        font-family: Theme.font-mono;
+                        font-size: 11px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 5px;
+                    background: Theme.bg-root;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+
+                    Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: parent.width;
+                        content-height: max(self.height, notes-txt.preferred-height + 20px);
+
+                        notes-txt := Text {
+                            x: 12px;
+                            y: 10px;
+                            width: parent.width - 24px;
+                            text: root.release-notes;
+                            font-family: Theme.font-ui;
+                            font-size: 12px;
+                            color: Theme.text-primary;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if root.phase == "downloading": VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.progress-label;
+                        font-family: Theme.font-mono;
+                        font-size: 11px;
+                        color: Theme.text-secondary;
+                    }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.bg-input;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        clip: true;
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            width: parent.width * (clamp(root.progress-pct, 0, 100) / 100.0);
+                            height: parent.height;
+                            border-radius: 3px;
+                            background: Theme.accent;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 48px;
+                background: Theme.bg-chrome;
+                Rectangle {
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 16px;
+                    spacing: 8px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-open-release-page;
+                            variant: "ghost";
+                            clicked => { root.open-release-page(); }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    if root.phase == "downloading": VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-cancel-download;
+                            variant: "danger";
+                            clicked => { root.cancel-download(); }
+                        }
+                    }
+                    if root.phase == "downloading": VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-run-in-background;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+
+                    if root.phase == "ready": VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-later;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                    if root.phase == "ready": VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-restart-now;
+                            variant: "primary";
+                            has-icon: true;
+                            icon: @image-url("../icons/ui/rotate-cw.svg");
+                            clicked => { root.restart-and-apply(); }
+                        }
+                    }
+
+                    if root.phase != "downloading" && root.phase != "ready": VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-later;
+                            variant: "secondary";
+                            clicked => { root.close(); }
+                        }
+                    }
+                    if root.phase != "downloading" && root.phase != "ready" && root.has-binary-asset: VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-download-now;
+                            variant: "primary";
+                            has-icon: true;
+                            icon: @image-url("../icons/ui/download.svg");
+                            clicked => { root.start-download(); }
+                        }
+                    }
+                    if root.phase != "downloading" && root.phase != "ready" && !root.has-binary-asset: VerticalLayout {
+                        alignment: center;
+                        FluxButton {
+                            label: L.update-open-release-page;
+                            variant: "primary";
+                            clicked => { root.open-release-page(); }
+                        }
+                    }
+                }
             }
         }
     }

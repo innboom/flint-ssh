@@ -23,7 +23,7 @@ use crate::ui::state::{
     SlintKnownHostItem, SlintPortForwardInfo, SlintPortForwardRule, SlintProjectItem,
     SlintQuickSearchItem, SlintSelectOption, SlintServerItem, SlintSessionTab, SlintSftpEntry,
     SlintSftpTreeNode, SlintSshConfigHostItem, SlintTerminalBlockRect, SlintTerminalRow,
-    SlintTerminalSpan, SlintTerminalTab, SlintTransferItem, Theme, UiState,
+    SlintTerminalSpan, SlintTerminalTab, SlintTransferItem, Theme, UiState, UpdatePhase,
 };
 
 fn to_slint_color(c: RgbColor) -> Color {
@@ -57,6 +57,7 @@ pub fn sync_all(app: &AppWindow, st: &mut UiState) {
     sync_ai_panel(app, st);
     sync_workspace(app, st);
     sync_settings_preview(app, st);
+    sync_update_ui(app, st);
 }
 
 pub fn sync_locale(app: &AppWindow, locale: Locale) {
@@ -353,6 +354,18 @@ pub fn sync_locale(app: &AppWindow, locale: Locale) {
     g.set_settings_general_backup_desc(tr(locale, Msg::SettingsGeneralBackupDesc).into());
     g.set_settings_general_backup_export(tr(locale, Msg::SettingsGeneralBackupExport).into());
     g.set_settings_general_backup_import(tr(locale, Msg::SettingsGeneralBackupImport).into());
+    g.set_settings_general_update(tr(locale, Msg::SettingsGeneralUpdate).into());
+    g.set_settings_general_update_desc(tr(locale, Msg::SettingsGeneralUpdateDesc).into());
+    g.set_settings_general_auto_update(tr(locale, Msg::SettingsGeneralAutoUpdate).into());
+    g.set_update_checking(tr(locale, Msg::UpdateChecking).into());
+    g.set_update_modal_notes_label(tr(locale, Msg::UpdateModalNotesLabel).into());
+    g.set_update_download_now(tr(locale, Msg::UpdateDownloadNow).into());
+    g.set_update_ready_status(tr(locale, Msg::UpdateReadyStatus).into());
+    g.set_update_restart_now(tr(locale, Msg::UpdateRestartNow).into());
+    g.set_update_run_in_background(tr(locale, Msg::UpdateRunInBackground).into());
+    g.set_update_cancel_download(tr(locale, Msg::UpdateCancelDownload).into());
+    g.set_update_open_release_page(tr(locale, Msg::UpdateOpenReleasePage).into());
+    g.set_update_later(tr(locale, Msg::UpdateLater).into());
     g.set_settings_terminal_preview_remote(tr(locale, Msg::SettingsTerminalPreviewRemote).into());
     g.set_settings_terminal_preview_local(tr(locale, Msg::SettingsTerminalPreviewLocal).into());
     g.set_settings_terminal_font(tr(locale, Msg::SettingsTerminalFont).into());
@@ -2328,6 +2341,143 @@ pub fn sync_settings_preview(app: &AppWindow, st: &UiState) {
     app.set_settings_preview_font_family(eff.font_family.into());
     app.set_settings_preview_font_size(i32::from(eff.font_size));
     app.set_settings_preview_cursor_style(eff.cursor_style.into());
+}
+
+pub fn sync_update_ui(app: &AppWindow, st: &UiState) {
+    let locale = st.locale();
+    let cur_ver = crate::updater::CURRENT_VERSION;
+
+    app.set_settings_auto_check_updates(st.settings.auto_check_updates);
+    app.set_update_current_version_label(
+        trf(locale, Msg::UpdateCurrentVersion, &[("version", cur_ver)]).into(),
+    );
+    app.set_update_modal_error(st.update.error.clone().unwrap_or_default().into());
+
+    let populate_release_modal = |app: &AppWindow, info: &crate::updater::UpdateReleaseInfo| {
+        app.set_update_modal_title(
+            trf(locale, Msg::UpdateModalTitle, &[("version", &info.version)]).into(),
+        );
+        app.set_update_modal_badge(format!("v{cur_ver} → v{}", info.version).into());
+        let notes = if info.release_notes.is_empty() {
+            tr(locale, Msg::UpdateModalNotesEmpty).to_string()
+        } else {
+            info.release_notes.clone()
+        };
+        app.set_update_modal_notes(notes.into());
+        app.set_update_modal_has_asset(info.download_url.is_some());
+        app.set_update_modal_asset_size(
+            (if info.asset_size > 0 {
+                format_bytes(info.asset_size)
+            } else {
+                String::new()
+            })
+            .into(),
+        );
+    };
+
+    match &st.update.phase {
+        UpdatePhase::Idle => {
+            app.set_update_top_visible(false);
+            app.set_update_top_ready(false);
+            app.set_update_top_badge("".into());
+            app.set_update_checking(false);
+            app.set_update_has_new(false);
+            app.set_update_action_label(tr(locale, Msg::UpdateCheckNow).into());
+            app.set_update_status_hint(st.update.error.clone().unwrap_or_default().into());
+        }
+        UpdatePhase::Checking => {
+            app.set_update_top_visible(false);
+            app.set_update_top_ready(false);
+            app.set_update_top_badge("".into());
+            app.set_update_checking(true);
+            app.set_update_has_new(false);
+            app.set_update_action_label(tr(locale, Msg::UpdateChecking).into());
+            app.set_update_status_hint("".into());
+        }
+        UpdatePhase::UpToDate => {
+            app.set_update_top_visible(false);
+            app.set_update_top_ready(false);
+            app.set_update_top_badge("".into());
+            app.set_update_checking(false);
+            app.set_update_has_new(false);
+            app.set_update_action_label(tr(locale, Msg::UpdateCheckNow).into());
+            app.set_update_status_hint(
+                trf(locale, Msg::UpdateUpToDate, &[("version", cur_ver)]).into(),
+            );
+        }
+        UpdatePhase::Available(info) => {
+            let badge = trf(locale, Msg::UpdateBadgeAvailable, &[("version", &info.version)]);
+            app.set_update_top_visible(true);
+            app.set_update_top_ready(false);
+            app.set_update_top_badge(badge.into());
+            app.set_update_checking(false);
+            app.set_update_has_new(true);
+            app.set_update_action_label(
+                trf(locale, Msg::UpdateViewDetails, &[("version", &info.version)]).into(),
+            );
+            app.set_update_status_hint(
+                trf(locale, Msg::UpdateModalTitle, &[("version", &info.version)]).into(),
+            );
+
+            populate_release_modal(app, info);
+            app.set_update_modal_phase("available".into());
+            app.set_update_modal_progress_pct(0);
+            app.set_update_modal_progress_label("".into());
+        }
+        UpdatePhase::Downloading {
+            info,
+            downloaded,
+            total,
+            ..
+        } => {
+            let pct = if *total > 0 {
+                ((*downloaded as f64 / *total as f64) * 100.0)
+                    .round()
+                    .clamp(0.0, 100.0) as i32
+            } else {
+                0
+            };
+            let pct_str = pct.to_string();
+            let badge = trf(locale, Msg::UpdateBadgeDownloading, &[("pct", &pct_str)]);
+            app.set_update_top_visible(true);
+            app.set_update_top_ready(false);
+            app.set_update_top_badge(badge.clone().into());
+            app.set_update_checking(false);
+            app.set_update_has_new(true);
+            app.set_update_action_label(
+                trf(locale, Msg::UpdateViewDetails, &[("version", &info.version)]).into(),
+            );
+            app.set_update_status_hint(badge.into());
+
+            populate_release_modal(app, info);
+            app.set_update_modal_phase("downloading".into());
+            app.set_update_modal_progress_pct(pct);
+            let prog_lbl = trf(
+                locale,
+                Msg::UpdateDownloadingStatus,
+                &[
+                    ("downloaded", &format_bytes(*downloaded)),
+                    ("total", &format_bytes((*total).max(*downloaded))),
+                    ("pct", &pct_str),
+                ],
+            );
+            app.set_update_modal_progress_label(prog_lbl.into());
+        }
+        UpdatePhase::ReadyToRestart { info, .. } => {
+            app.set_update_top_visible(true);
+            app.set_update_top_ready(true);
+            app.set_update_top_badge(tr(locale, Msg::UpdateBadgeReady).into());
+            app.set_update_checking(false);
+            app.set_update_has_new(true);
+            app.set_update_action_label(tr(locale, Msg::UpdateRestartNow).into());
+            app.set_update_status_hint(tr(locale, Msg::UpdateReadyStatus).into());
+
+            populate_release_modal(app, info);
+            app.set_update_modal_phase("ready".into());
+            app.set_update_modal_progress_pct(100);
+            app.set_update_modal_progress_label("".into());
+        }
+    }
 }
 
 pub fn sync_ai_settings_tab(app: &AppWindow, st: &UiState) {

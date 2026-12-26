@@ -14,3 +14,4 @@ pub mod terminal;
 pub mod theme;
 pub mod ui;
 pub mod ui_app;
+pub mod updater;

@@ -45,6 +45,7 @@ Nothing is installed or left behind on remote servers.
   - **OpenSSH Config Import**: One-click `Host` import from `~/.ssh/config` (including `Include` directives).
   - **Encrypted Secret Vault**: Passwords, key passphrases, and API keys are encrypted locally with **AES-256-GCM** backed by the OS Keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service).
   - **Encrypted Portable Backups**: Export and append-only import of full workspace configuration with **PBKDF2-HMAC-SHA256 (`210,000` iterations) + AES-256-GCM** credential encryption.
+  - **Built-in Self-Updater**: Automatic background GitHub Release update checks, SHA-256 package verification, streaming background download, and one-click in-place binary replacement & restart.
 
 ## Keyboard Shortcuts
 
