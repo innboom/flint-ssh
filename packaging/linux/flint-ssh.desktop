@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=FlintSSH
+Comment=Native pure-Rust & Slint SSH, SFTP, and AI operations desktop workbench
+Exec=flint-ssh %U
+Icon=flint-ssh
+Terminal=false
+Type=Application
+Categories=Network;TerminalEmulator;Utility;
+StartupNotify=true
+StartupWMClass=flint-ssh
+Keywords=ssh;sftp;terminal;server;remote;

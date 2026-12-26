@@ -73,16 +73,52 @@ pub fn releases_page_url() -> String {
     format!("https://github.com/{}/releases", github_repo())
 }
 
+fn is_linux_deb_install() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    exe == Path::new("/usr/bin/flint-ssh") && Path::new("/usr/bin/dpkg").exists()
+}
+
 /// Returns release asset candidates in preference order for the running OS and CPU architecture.
 pub fn expected_asset_candidates() -> &'static [&'static str] {
     if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         &["flint-ssh-windows-x86_64-setup.exe", "flint-ssh-windows-x86_64.zip"]
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        &["flint-ssh-windows-arm64-setup.exe"]
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        &["flint-ssh-macos-arm64.tar.gz"]
+        &["flint-ssh-macos-arm64.dmg", "flint-ssh-macos-arm64.tar.gz"]
     } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        &["flint-ssh-macos-x86_64.tar.gz"]
+        &["flint-ssh-macos-x86_64.dmg", "flint-ssh-macos-x86_64.tar.gz"]
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        &["flint-ssh-linux-x86_64.tar.gz"]
+        if is_linux_deb_install() {
+            &[
+                "flint-ssh-linux-amd64.deb",
+                "flint-ssh-linux-x86_64-setup.run",
+                "flint-ssh-linux-x86_64.tar.gz",
+            ]
+        } else {
+            &[
+                "flint-ssh-linux-x86_64-setup.run",
+                "flint-ssh-linux-amd64.deb",
+                "flint-ssh-linux-x86_64.tar.gz",
+            ]
+        }
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        if is_linux_deb_install() {
+            &[
+                "flint-ssh-linux-arm64.deb",
+                "flint-ssh-linux-arm64-setup.run",
+            ]
+        } else {
+            &[
+                "flint-ssh-linux-arm64-setup.run",
+                "flint-ssh-linux-arm64.deb",
+            ]
+        }
     } else {
         &[]
     }
@@ -98,12 +134,39 @@ pub fn is_windows_installer_name(asset_name: &str) -> bool {
     asset_name.trim().to_ascii_lowercase().ends_with("-setup.exe")
 }
 
-/// Returns `true` when `path` points to a staged standalone Windows installer executable.
-pub fn is_windows_installer_path(path: &Path) -> bool {
+/// Returns `true` when `asset_name` names a macOS DMG installer image.
+pub fn is_macos_dmg_name(asset_name: &str) -> bool {
+    asset_name.trim().to_ascii_lowercase().ends_with(".dmg")
+}
+
+/// Returns `true` when `asset_name` names a Linux universal self-extracting installer.
+pub fn is_linux_installer_name(asset_name: &str) -> bool {
+    asset_name.trim().to_ascii_lowercase().ends_with("-setup.run")
+}
+
+/// Returns `true` when `asset_name` names a Linux Debian/Ubuntu `.deb` installer package.
+pub fn is_linux_deb_name(asset_name: &str) -> bool {
+    asset_name.trim().to_ascii_lowercase().ends_with(".deb")
+}
+
+/// Returns `true` when `asset_name` is a native installer/image that skips archive extraction.
+pub fn is_direct_installer_name(asset_name: &str) -> bool {
+    is_windows_installer_name(asset_name)
+        || is_macos_dmg_name(asset_name)
+        || is_linux_installer_name(asset_name)
+        || is_linux_deb_name(asset_name)
+}
+
+fn filename_matches(path: &Path, check: fn(&str) -> bool) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .map(is_windows_installer_name)
+        .map(check)
         .unwrap_or(false)
+}
+
+/// Returns `true` when `path` points to a staged standalone Windows installer executable.
+pub fn is_windows_installer_path(path: &Path) -> bool {
+    filename_matches(path, is_windows_installer_name)
 }
 
 fn select_matching_asset<'a>(
@@ -417,12 +480,18 @@ where
             }
         }
 
-        if is_windows_installer_name(asset_name) {
+        if is_direct_installer_name(asset_name) {
             let meta = tokio::fs::metadata(&archive_path).await?;
             if meta.len() < MIN_VALID_BINARY_BYTES {
                 return Err(AppError::InvalidInput(
                     "Downloaded update installer is unexpectedly small or incomplete".into(),
                 ));
+            }
+            #[cfg(unix)]
+            if is_linux_installer_name(asset_name) {
+                use std::os::unix::fs::PermissionsExt;
+                tokio::fs::set_permissions(&archive_path, std::fs::Permissions::from_mode(0o700))
+                    .await?;
             }
             return Ok(archive_path);
         }
@@ -535,8 +604,8 @@ fn find_extracted_binary(dir: &Path, bin_name: &str) -> Result<PathBuf, AppError
     )))
 }
 
-/// Applies `staged_artifact` — launching a standalone Windows installer silently with
-/// auto-relaunch, or replacing the running executable in place — and hands off execution.
+/// Applies `staged_artifact` — launching a platform-native installer (Windows `-setup.exe`,
+/// macOS `.dmg`, Linux `-setup.run` / `.deb`) or replacing a legacy raw binary — and restarts.
 pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), AppError> {
     if !staged_artifact.is_file() {
         return Err(AppError::InvalidInput(
@@ -546,16 +615,164 @@ pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), App
 
     #[cfg(windows)]
     if is_windows_installer_path(staged_artifact) {
-        use std::process::Stdio;
-        std::process::Command::new(staged_artifact)
-            .args([
-                "/VERYSILENT",
-                "/SUPPRESSMSGBOXES",
-                "/NORESTART",
-                "/CLOSEAPPLICATIONS",
-                "/FORCECLOSEAPPLICATIONS",
-                "/AUTOSTART",
-            ])
+        return apply_windows_installer(staged_artifact);
+    }
+
+    #[cfg(target_os = "macos")]
+    if filename_matches(staged_artifact, is_macos_dmg_name) {
+        return apply_macos_dmg_installer(staged_artifact);
+    }
+
+    #[cfg(target_os = "linux")]
+    if filename_matches(staged_artifact, is_linux_installer_name) {
+        return apply_linux_run_installer(staged_artifact);
+    } else if filename_matches(staged_artifact, is_linux_deb_name) {
+        return apply_linux_deb_installer(staged_artifact);
+    }
+
+    apply_legacy_binary_and_restart(staged_artifact)
+}
+
+#[cfg(windows)]
+fn apply_windows_installer(installer_path: &Path) -> Result<(), AppError> {
+    use std::process::Stdio;
+    std::process::Command::new(installer_path)
+        .args([
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/CLOSEAPPLICATIONS",
+            "/FORCECLOSEAPPLICATIONS",
+            "/AUTOSTART",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_macos_target_app(current_exe: &Path) -> Result<PathBuf, AppError> {
+    for ancestor in current_exe.ancestors() {
+        if ancestor
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+            && ancestor.join("Contents/MacOS").is_dir()
+        {
+            return Ok(ancestor.to_path_buf());
+        }
+    }
+    let system_apps = PathBuf::from("/Applications");
+    let probe = system_apps.join(format!(".flint-ssh-write-test-{}", Uuid::new_v4()));
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok()
+    {
+        let _ = std::fs::remove_file(&probe);
+        return Ok(system_apps.join("FlintSSH.app"));
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| AppError::InvalidInput("Cannot determine HOME directory".into()))?;
+    let user_apps = home.join("Applications");
+    std::fs::create_dir_all(&user_apps)?;
+    Ok(user_apps.join("FlintSSH.app"))
+}
+
+#[cfg(target_os = "macos")]
+struct DmgMountGuard(PathBuf);
+
+#[cfg(target_os = "macos")]
+impl Drop for DmgMountGuard {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("hdiutil")
+            .args(["detach"])
+            .arg(&self.0)
+            .args(["-quiet", "-force"])
+            .status();
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_macos_dmg_installer(dmg_path: &Path) -> Result<(), AppError> {
+    use std::process::Stdio;
+    let current_exe = std::env::current_exe()?;
+    let target_app = resolve_macos_target_app(&current_exe)?;
+    let target_parent = target_app
+        .parent()
+        .ok_or_else(|| AppError::InvalidInput("Invalid target application path".into()))?;
+
+    let stage_dir = dmg_path
+        .parent()
+        .ok_or_else(|| AppError::InvalidInput("Invalid staged DMG path".into()))?;
+    let mount_dir = stage_dir.join(format!("mnt-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&mount_dir)?;
+
+    let attach = std::process::Command::new("hdiutil")
+        .args(["attach", "-nobrowse", "-readonly", "-mountpoint"])
+        .arg(&mount_dir)
+        .arg(dmg_path)
+        .status()?;
+    if !attach.success() {
+        let _ = std::fs::remove_dir(&mount_dir);
+        return Err(AppError::InvalidInput(
+            "Failed to mount macOS update DMG image".into(),
+        ));
+    }
+    let mount_guard = DmgMountGuard(mount_dir.clone());
+
+    let src_app = mount_dir.join("FlintSSH.app");
+    if !src_app.join("Contents/MacOS/flint-ssh").is_file() {
+        return Err(AppError::InvalidInput(
+            "Mounted DMG does not contain FlintSSH.app".into(),
+        ));
+    }
+
+    let id = Uuid::new_v4();
+    let staging_in_target = target_parent.join(format!(".FlintSSH.app.staging-{id}"));
+    let backup_app = target_parent.join(format!(".FlintSSH.app.old-{id}"));
+
+    // Check direct writeability in target_parent via ditto; fall back to macOS admin auth if locked.
+    let direct_ditto = std::process::Command::new("ditto")
+        .arg(&src_app)
+        .arg(&staging_in_target)
+        .status();
+
+    if direct_ditto.as_ref().is_ok_and(|s| s.success()) {
+        let _ = std::process::Command::new("xattr")
+            .args(["-dr", "com.apple.quarantine"])
+            .arg(&staging_in_target)
+            .status();
+        drop(mount_guard);
+
+        let swap_script = r#"
+i=0
+while [ "$i" -lt 50 ] && kill -0 "$FLINT_PID" 2>/dev/null; do
+  i=$((i + 1))
+  sleep 0.1
+done
+rm -rf "$FLINT_BACKUP" 2>/dev/null || true
+if [ -e "$FLINT_TARGET" ]; then
+  mv "$FLINT_TARGET" "$FLINT_BACKUP" || exit 1
+fi
+if mv "$FLINT_STAGING" "$FLINT_TARGET"; then
+  rm -rf "$FLINT_BACKUP" 2>/dev/null || true
+  open -n "$FLINT_TARGET"
+else
+  [ -e "$FLINT_BACKUP" ] && mv "$FLINT_BACKUP" "$FLINT_TARGET" 2>/dev/null || true
+  exit 1
+fi
+"#;
+        std::process::Command::new("/bin/sh")
+            .args(["-c", swap_script])
+            .env("FLINT_PID", std::process::id().to_string())
+            .env("FLINT_TARGET", &target_app)
+            .env("FLINT_STAGING", &staging_in_target)
+            .env("FLINT_BACKUP", &backup_app)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -563,6 +780,96 @@ pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), App
         return Ok(());
     }
 
+    let _ = std::fs::remove_dir_all(&staging_in_target);
+    let local_app = stage_dir.join("FlintSSH.app");
+    let _ = std::fs::remove_dir_all(&local_app);
+    let copy_local = std::process::Command::new("ditto")
+        .arg(&src_app)
+        .arg(&local_app)
+        .status()?;
+    drop(mount_guard);
+    if !copy_local.success() {
+        return Err(AppError::InvalidInput(
+            "Failed to stage FlintSSH.app from DMG".into(),
+        ));
+    }
+    let _ = std::process::Command::new("xattr")
+        .args(["-dr", "com.apple.quarantine"])
+        .arg(&local_app)
+        .status();
+
+    let apple_script = r#"
+on run argv
+  set srcApp to item 1 of argv
+  set dstApp to item 2 of argv
+  set bkApp to item 3 of argv
+  set cmd to "rm -rf " & quoted form of bkApp & " && if [ -e " & quoted form of dstApp & " ]; then mv " & quoted form of dstApp & " " & quoted form of bkApp & "; fi && ditto " & quoted form of srcApp & " " & quoted form of dstApp & " && rm -rf " & quoted form of bkApp
+  do shell script cmd with administrator privileges
+end run
+"#;
+    let auth_status = std::process::Command::new("osascript")
+        .args(["-e", apple_script, "--"])
+        .arg(&local_app)
+        .arg(&target_app)
+        .arg(&backup_app)
+        .status()?;
+    if !auth_status.success() {
+        return Err(AppError::InvalidInput(
+            "Administrator permission is required to update FlintSSH.app".into(),
+        ));
+    }
+
+    std::process::Command::new("open")
+        .args(["-n"])
+        .arg(&target_app)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_run_installer(run_path: &Path) -> Result<(), AppError> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    std::fs::set_permissions(run_path, std::fs::Permissions::from_mode(0o700))?;
+    std::process::Command::new("/bin/sh")
+        .arg(run_path)
+        .args([
+            "--silent",
+            "--autostart",
+            "--pid",
+            &std::process::id().to_string(),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_deb_installer(deb_path: &Path) -> Result<(), AppError> {
+    use std::process::Stdio;
+    let status = std::process::Command::new("pkexec")
+        .args(["dpkg", "-i"])
+        .arg(deb_path)
+        .status()?;
+    if !status.success() {
+        return Err(AppError::InvalidInput(
+            "Package installation was cancelled or failed".into(),
+        ));
+    }
+    std::process::Command::new("/usr/bin/flint-ssh")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+fn apply_legacy_binary_and_restart(staged_binary: &Path) -> Result<(), AppError> {
     let current_exe = std::env::current_exe()?;
 
     #[cfg(windows)]
@@ -572,7 +879,7 @@ pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), App
 
         // Primary path: Windows NTFS allows renaming a running `.exe` in place!
         if std::fs::rename(&current_exe, &old_exe).is_ok() {
-            match std::fs::copy(staged_artifact, &current_exe) {
+            match std::fs::copy(staged_binary, &current_exe) {
                 Ok(_) => {
                     std::process::Command::new(&current_exe).spawn()?;
                     return Ok(());
@@ -588,7 +895,7 @@ pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), App
         // Fallback helper batch script if direct rename was blocked
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let script_path = staged_artifact
+        let script_path = staged_binary
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join("apply_update.cmd");
@@ -603,7 +910,7 @@ pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), App
              :replace\r\n\
              move /Y \"{}\" \"{}\" >NUL\r\n\
              start \"\" \"{}\"\r\n",
-            staged_artifact.to_string_lossy(),
+            staged_binary.to_string_lossy(),
             current_exe.to_string_lossy(),
             current_exe.to_string_lossy()
         );
@@ -620,7 +927,7 @@ pub fn apply_staged_update_and_restart(staged_artifact: &Path) -> Result<(), App
         use std::os::unix::fs::PermissionsExt;
         let new_exe = current_exe.with_extension("new");
         let _ = std::fs::remove_file(&new_exe);
-        std::fs::copy(staged_artifact, &new_exe)?;
+        std::fs::copy(staged_binary, &new_exe)?;
         std::fs::set_permissions(&new_exe, std::fs::Permissions::from_mode(0o755))?;
         std::fs::rename(&new_exe, &current_exe)?;
         std::process::Command::new(&current_exe).spawn()?;
@@ -709,30 +1016,48 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_and_prefers_windows_installer_assets() {
-        assert!(is_windows_installer_name("flint-ssh-windows-x86_64-setup.exe"));
-        assert!(is_windows_installer_name("Flint-SSH-Windows-x86_64-Setup.EXE"));
-        assert!(!is_windows_installer_name("flint-ssh-windows-x86_64.zip"));
-        assert!(!is_windows_installer_name("flint-ssh-linux-x86_64.tar.gz"));
+    fn recognizes_cross_platform_installers_and_arm64_candidates() {
+        assert!(is_direct_installer_name("flint-ssh-windows-x86_64-setup.exe"));
+        assert!(is_direct_installer_name("flint-ssh-windows-arm64-setup.exe"));
+        assert!(is_direct_installer_name("Flint-SSH-Windows-x86_64-Setup.EXE"));
+        assert!(is_direct_installer_name("flint-ssh-macos-arm64.dmg"));
+        assert!(is_direct_installer_name("flint-ssh-macos-x86_64.dmg"));
+        assert!(is_direct_installer_name("flint-ssh-linux-x86_64-setup.run"));
+        assert!(is_direct_installer_name("flint-ssh-linux-arm64-setup.run"));
+        assert!(is_direct_installer_name("flint-ssh-linux-amd64.deb"));
+        assert!(is_direct_installer_name("flint-ssh-linux-arm64.deb"));
+
+        assert!(!is_direct_installer_name("flint-ssh-windows-x86_64.zip"));
+        assert!(!is_direct_installer_name("flint-ssh-linux-x86_64.tar.gz"));
+        assert!(!is_direct_installer_name("flint-ssh-macos-arm64.tar.gz"));
 
         if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-            assert_eq!(
-                expected_asset_name(),
-                Some("flint-ssh-windows-x86_64-setup.exe")
-            );
+            assert_eq!(expected_asset_name(), Some("flint-ssh-windows-x86_64-setup.exe"));
+        } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+            assert_eq!(expected_asset_name(), Some("flint-ssh-windows-arm64-setup.exe"));
+        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert_eq!(expected_asset_name(), Some("flint-ssh-macos-arm64.dmg"));
+        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            assert_eq!(expected_asset_name(), Some("flint-ssh-macos-x86_64.dmg"));
         }
 
         let assets = vec![
             GithubAssetDto {
                 name: "flint-ssh-windows-x86_64.zip".to_string(),
-                browser_download_url: "https://github.com/innboom/flint-ssh/releases/download/v0.1.2/flint-ssh-windows-x86_64.zip".to_string(),
+                browser_download_url: "https://github.com/innboom/flint-ssh/releases/download/v0.1.3/flint-ssh-windows-x86_64.zip".to_string(),
                 size: 10,
                 digest: None,
             },
             GithubAssetDto {
                 name: "flint-ssh-windows-x86_64-setup.exe".to_string(),
-                browser_download_url: "https://github.com/innboom/flint-ssh/releases/download/v0.1.2/flint-ssh-windows-x86_64-setup.exe".to_string(),
+                browser_download_url: "https://github.com/innboom/flint-ssh/releases/download/v0.1.3/flint-ssh-windows-x86_64-setup.exe".to_string(),
                 size: 20,
+                digest: None,
+            },
+            GithubAssetDto {
+                name: "flint-ssh-macos-arm64.dmg".to_string(),
+                browser_download_url: "https://github.com/innboom/flint-ssh/releases/download/v0.1.3/flint-ssh-macos-arm64.dmg".to_string(),
+                size: 30,
                 digest: None,
             },
         ];
@@ -742,6 +1067,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(matched.name, "flint-ssh-windows-x86_64-setup.exe");
+
+        let dmg_matched = select_matching_asset(
+            &assets,
+            &["flint-ssh-macos-arm64.dmg", "flint-ssh-macos-arm64.tar.gz"],
+        )
+        .unwrap();
+        assert_eq!(dmg_matched.name, "flint-ssh-macos-arm64.dmg");
 
         let zip_only = vec![assets[0].clone()];
         let fallback = select_matching_asset(

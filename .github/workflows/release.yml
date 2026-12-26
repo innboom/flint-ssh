@@ -13,24 +13,40 @@ env:
 
 jobs:
   build-release:
-    name: Release (${{ matrix.artifact }})
+    name: Build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - label: windows-x86_64
+            os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: flint-ssh-windows-x86_64-setup.exe
-          - os: ubuntu-latest
+            win_arch_mode: x64compatible
+            win_output_base: flint-ssh-windows-x86_64-setup
+          - label: windows-arm64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            win_arch_mode: arm64
+            win_output_base: flint-ssh-windows-arm64-setup
+          - label: linux-x86_64
+            os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: flint-ssh-linux-x86_64.tar.gz
-          - os: macos-latest
+            linux_arch: x86_64
+            deb_arch: amd64
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            linux_arch: arm64
+            deb_arch: arm64
+          - label: macos-arm64
+            os: macos-latest
             target: aarch64-apple-darwin
-            artifact: flint-ssh-macos-arm64.tar.gz
-          - os: macos-latest
+            macos_artifact: flint-ssh-macos-arm64.dmg
+          - label: macos-x86_64
+            os: macos-latest
             target: x86_64-apple-darwin
-            artifact: flint-ssh-macos-x86_64.tar.gz
+            macos_artifact: flint-ssh-macos-x86_64.dmg
 
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +59,7 @@ jobs:
             pkg-config \
             cmake \
             clang \
+            dpkg-dev \
             libssl-dev \
             libdbus-1-dev \
             libfontconfig1-dev \
@@ -62,6 +79,25 @@ jobs:
             libseat-dev \
             libgl1-mesa-dev \
             libegl1-mesa-dev
+
+      - name: Ensure Clang is on PATH for Windows ARM64
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang.exe -ErrorAction SilentlyContinue)) {
+            $candidates = @(
+              "C:\Program Files\LLVM\bin",
+              "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\ARM64\bin",
+              "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\bin",
+              "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\ARM64\bin"
+            )
+            foreach ($dir in $candidates) {
+              if (Test-Path (Join-Path $dir "clang.exe")) {
+                $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                break
+              }
+            }
+          }
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -93,8 +129,12 @@ jobs:
             return $null
           }
           $iscc = & $findIscc
-          if (-not $iscc) {
+          if (-not $iscc -and (Get-Command choco -ErrorAction SilentlyContinue)) {
             choco install innosetup -y
+            $iscc = & $findIscc
+          }
+          if (-not $iscc -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+            winget install --id JRSoftware.InnoSetup --silent --accept-package-agreements --accept-source-agreements
             $iscc = & $findIscc
           }
           if (-not $iscc) {
@@ -102,24 +142,44 @@ jobs:
           }
           $repo = (Get-Location).Path
           $tag = $env:GITHUB_REF_NAME
-          $ver = if ($tag -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.1.0" }
-          New-Item -ItemType Directory -Force -Path "$repo\dist" | Out-Null
-          & $iscc "/DAppVersion=$ver" "/DSourceExe=$repo\target\${{ matrix.target }}\release\flint-ssh.exe" "/DOutputDir=$repo\dist" "$repo\packaging\windows\flint-ssh.iss"
+          $ver = if ($tag -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "0.1.3" }
+          New-Item -ItemType Directory -Force -Path "$repo\release-out" | Out-Null
+          & $iscc `
+            "/DAppVersion=$ver" `
+            "/DSourceExe=$repo\target\${{ matrix.target }}\release\flint-ssh.exe" `
+            "/DOutputDir=$repo\release-out" `
+            "/DOutputBaseFilename=${{ matrix.win_output_base }}" `
+            "/DArchMode=${{ matrix.win_arch_mode }}" `
+            "$repo\packaging\windows\flint-ssh.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Move-Item -Force "$repo\dist\flint-ssh-windows-x86_64-setup.exe" "$repo\${{ matrix.artifact }}"
 
-      - name: Package Unix archive
-        if: runner.os != 'Windows'
+      - name: Package macOS DMG installer
+        if: runner.os == 'macOS'
         run: |
-          cp "target/${{ matrix.target }}/release/flint-ssh" flint-ssh
-          chmod +x flint-ssh
-          tar -czf "${{ matrix.artifact }}" flint-ssh LICENSE README.md README.zh-CN.md
+          VER="$(printf '%s' "$GITHUB_REF_NAME" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          [ -n "$VER" ] || VER="0.1.3"
+          sh packaging/macos/package-dmg.sh \
+            "target/${{ matrix.target }}/release/flint-ssh" \
+            "$VER" \
+            "release-out/${{ matrix.macos_artifact }}"
 
-      - name: Upload release asset artifact
+      - name: Package Linux installers (.run + .deb)
+        if: runner.os == 'Linux'
+        run: |
+          VER="$(printf '%s' "$GITHUB_REF_NAME" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          [ -n "$VER" ] || VER="0.1.3"
+          sh packaging/linux/package-linux.sh \
+            "target/${{ matrix.target }}/release/flint-ssh" \
+            "$VER" \
+            "${{ matrix.linux_arch }}" \
+            "${{ matrix.deb_arch }}" \
+            "release-out"
+
+      - name: Upload release asset artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-asset-${{ matrix.target }}
-          path: ${{ matrix.artifact }}
+          name: release-assets-${{ matrix.target }}
+          path: release-out/*
           if-no-files-found: error
 
   publish-release:

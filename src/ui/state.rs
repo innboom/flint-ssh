@@ -526,6 +526,7 @@ pub fn run() {
     let backend = Arc::new(AppBackend::open_default().expect("failed to initialize FlintSSH storage"));
 
     let app = AppWindow::new().expect("failed to create FlintSSH window");
+    let _ = slint::set_xdg_app_id("flint-ssh");
     let weak = app.as_weak();
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel::<UiMsg>();
 

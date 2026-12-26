@@ -1,8 +1,8 @@
-; Inno Setup 6 installer script for FlintSSH (Windows x86_64)
-; Compiled in CI with ISCC.exe using /DAppVersion=<ver> /DSourceExe=<path> /DOutputDir=<dir>
+; Inno Setup 6 installer script for FlintSSH (Windows x86_64 & ARM64)
+; Compiled in CI with ISCC.exe using /DAppVersion=<ver> /DSourceExe=<path> /DOutputDir=<dir> /DOutputBaseFilename=<name> /DArchMode=<x64compatible|arm64>
 
 #ifndef AppVersion
-  #define AppVersion "0.1.2"
+  #define AppVersion "0.1.3"
 #endif
 
 #ifndef SourceExe
@@ -11,6 +11,14 @@
 
 #ifndef OutputDir
   #define OutputDir "..\..\dist"
+#endif
+
+#ifndef OutputBaseFilename
+  #define OutputBaseFilename "flint-ssh-windows-x86_64-setup"
+#endif
+
+#ifndef ArchMode
+  #define ArchMode "x64compatible"
 #endif
 
 [Setup]
@@ -28,9 +36,9 @@ DisableProgramGroupPage=yes
 AllowNoIcons=yes
 LicenseFile=..\..\LICENSE
 OutputDir={#OutputDir}
-OutputBaseFilename=flint-ssh-windows-x86_64-setup
+OutputBaseFilename={#OutputBaseFilename}
 SetupIconFile=..\..\icons\icon.ico
-UninstallDisplayIcon={app}\flint-ssh.exe
+UninstallDisplayIcon={app}\flint-ssh.ico
 UninstallDisplayName=FlintSSH
 Compression=lzma2
 SolidCompression=yes
@@ -40,12 +48,17 @@ PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=force
 CloseApplicationsFilter=flint-ssh.exe
 RestartApplications=no
-#if VER >= 0x06030000
+#if ArchMode == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
+  #if VER >= 0x06030000
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-#else
+  #else
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
+  #endif
 #endif
 
 [Languages]
@@ -56,14 +69,15 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "flint-ssh.exe"; Flags: ignoreversion
+Source: "..\..\icons\icon.ico"; DestDir: "{app}"; DestName: "flint-ssh.ico"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.zh-CN.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\FlintSSH"; Filename: "{app}\flint-ssh.exe"
+Name: "{group}\FlintSSH"; Filename: "{app}\flint-ssh.exe"; IconFilename: "{app}\flint-ssh.ico"
 Name: "{group}\{cm:UninstallProgram,FlintSSH}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\FlintSSH"; Filename: "{app}\flint-ssh.exe"; Tasks: desktopicon
+Name: "{autodesktop}\FlintSSH"; Filename: "{app}\flint-ssh.exe"; IconFilename: "{app}\flint-ssh.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\flint-ssh.exe"; Description: "{cm:LaunchProgram,FlintSSH}"; Flags: nowait postinstall skipifsilent runasoriginaluser
